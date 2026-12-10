@@ -1310,7 +1310,7 @@ VIEWS.administration=()=>{
   <div class="grid g2"><div class="card"><h2>Hotel</h2><div class="stack" style="margin-top:8px"><label class="f">Hotel name<div class="row"><input type="text" id="adm-name" value="${esc(G.name)}" maxlength="40" style="flex:1"><button class="btn sm pri" data-act="rename">Save</button></div></label>
    <dl class="kv"><dt>Mode</dt><dd>${G.mode==="career"?"Career":"Sandbox"}</dd><dt>Game time</dt><dd>${clockStr(G.clock.m)}</dd><dt>Clock</dt><dd>1 real second = 1 game minute at 1×. Pauses when you leave this tab.</dd><dt>Save</dt><dd>${esc(saveState)}${dbDoc?"":" · sign in on claude.ai to save to your account"}</dd></dl>
    <div class="row"><button class="btn" data-act="saveNow">Save now</button><button class="btn" data-act="exportSave">Copy save code</button><button class="btn" data-act="importModal">Load save code</button><button class="btn danger" data-act="newHotelModal">Start a new hotel</button></div></div></div>
-  <div class="card"><h2>Automation</h2><div class="stack" style="margin-top:8px">${[["autoHK","Auto-assign housekeeping tasks"],["autoReq","Auto-dispatch guest requests"],["autoRestock","Auto-restock restaurant at midnight"],["stayover","Daily stayover cleaning for occupied rooms"]].map(([k,l])=>`<span class="switch ${G.settings[k]?"on":""}" data-act="toggle" data-v="${k}" role="switch" aria-checked="${G.settings[k]}" tabindex="0"><i></i>${l}</span>`).join("")}</div>
+  <div class="card"><h2>Automation</h2><div class="stack" style="margin-top:8px">${[["autoHK","Auto-assign housekeeping tasks"],["autoReq","Auto-dispatch guest requests"],["autoRestock","Auto-restock restaurant at midnight"],["stayover","Daily stayover cleaning for occupied rooms"],["instant","Test mode: instant building"]].map(([k,l])=>`<span class="switch ${G.settings[k]?"on":""}" data-act="toggle" data-v="${k}" role="switch" aria-checked="${G.settings[k]}" tabindex="0"><i></i>${l}</span>`).join("")}</div>
   <p class="small muted">Reservations, check-ins and checkouts always stay manual.</p></div></div>
   ${G.mode==="career"?`<div class="card"><h2>Career objectives</h2>${tableHTML([{h:"Objective"},{h:"Reward",r:1},{h:"Unlocks"},{h:"Status"}],OBJECTIVES.map((o,i)=>{const done=G.objectives[o.id];const cur=!done&&OBJECTIVES.findIndex(x=>!G.objectives[x.id])===i;return `<tr><td>${esc(o.label)}</td><td class="r">${money(o.reward)}</td><td class="small">${o.note||"—"}</td><td>${done?pill("Complete","good"):cur?pill("Current","brass"):pill("Locked","idle")}</td></tr>`}))}</div>`:""}
   <div class="card"><h2>Achievements</h2><div class="tiles" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">${ACHIEVEMENTS.map(a=>`<div class="fac" style="${G.achievements[a.id]?"border-style:solid;border-color:var(--brass);background:var(--brass-soft)":""}"><b>${a.label}</b><span class="small muted">${a.desc}</span>${G.achievements[a.id]?pill("Unlocked "+clockStr(G.achievements[a.id]),"brass"):pill("Locked","idle")}</div>`).join("")}</div></div>`;
@@ -1412,7 +1412,7 @@ const A={
   inspectAll(){G.tasks.filter(t=>t.status==="inspection").forEach(t=>inspect(t.id));toast("All rooms inspected.","good");renderAll()},
   assignReqModal(d){pickCtx=d.id;const q=G.requests.find(x=>x.id===d.id);staffPickModal(`Dispatch · ${REQ_TYPES[q.type].label}`,q.dept,"pickReq",`<p class="small muted" style="margin:0">Room ${G.rooms.find(r=>r.id===q.roomId).number} · ${q.dept} department</p>`)},
   pickReq(d){const r=assignReq(pickCtx,d.emp);closeModal();result(r)},
-  toggle(d){G.settings[d.v]=!G.settings[d.v];renderMain()},
+  toggle(d){G.settings[d.v]=!G.settings[d.v];if(d.v==="instant"&&G.settings.instant)finishAllConstruction();if(d.v==="instant")toast(G.settings.instant?"Test mode on: building is instant.":"Test mode off: building takes time again.",G.settings.instant?"good":"");renderAll()},
   menuToggle(d){const m=G.restaurant.menu.find(x=>x.id===d.id);m.on=!m.on;renderMain()},
   svcToggle(d){const s=G.restaurant.services[d.v];s.on=!s.on;renderMain()},
   restock(){result(restock(false))},
@@ -1556,6 +1556,7 @@ const floorTiles=f=>{let n=0;if(f&&f.tiles)for(let i=0;i<f.tiles.length;i++)if(f
 const totalTiles=()=>G.floors.reduce((s,f)=>s+floorTiles(f),0);
 
 /* ---------- construction jobs ---------- */
+function finishAllConstruction(){if(!G.site)return;for(const f of G.floors){for(const j of f.jobs||[])setRect(f,j.rect,1,2);f.jobs=[]}for(const o of G.rooms.concat(G.facilities))if((o.readyAt||0)>G.clock.m){o.readyAt=0;o.doneNote=1}siteChanged()}
 function siteTick(){
   if(!G.site)return;let ch=false;
   for(const f of G.floors){if(!f.jobs||!f.jobs.length)continue;f.jobs=f.jobs.filter(j=>{if(G.clock.m>=j.readyAt){setRect(f,j.rect,1,2);ch=true;return false}return true})}
@@ -1581,9 +1582,10 @@ function buildCheck(f,r){
 function doBuild(f,r){
   const chk=buildCheck(f,r);if(!chk.ok)return chk;const fi=floorIdx(f),below=G.floors[fi-1],L=lay().f[f.id];const a=f.tiles.split("");
   for(let y=r.y;y<r.y+r.h;y++)for(let x=r.x;x<r.x+r.w;x++){const i=tIdx(x,y);if(a[i]!=="0")continue;if(fi>0&&tileAt(below,x,y)===0)continue;if(fi===0&&L.grid[i])continue;a[i]="2"}
-  f.tiles=a.join("");const mins=20+Math.ceil(chk.n/8);(f.jobs=f.jobs||[]).push({rect:{...r},readyAt:G.clock.m+mins});
+  f.tiles=a.join("");const mins=20+Math.ceil(chk.n/8);
+  if(G.settings.instant)setRect(f,r,1,2);else (f.jobs=f.jobs||[]).push({rect:{...r},readyAt:G.clock.m+mins});
   addTx("expense","construction",chk.cost,`Built ${chk.n} floor tiles on ${f.name}`);siteChanged();
-  return {ok:true,msg:`${chk.n} tiles under construction for ${money(chk.cost)}. Ready in about ${mins} minutes.`};
+  return {ok:true,msg:G.settings.instant?`${chk.n} tiles of floor built for ${money(chk.cost)}.`:`${chk.n} tiles under construction for ${money(chk.cost)}. Ready in about ${mins} minutes.`};
 }
 function zoneCheck(f,kind,key,r,ignoreId,free){
   const fi=floorIdx(f),L=lay().f[f.id],lbl=typeLabel(kind,key);
@@ -2097,6 +2099,7 @@ VIEWS.floor=()=>{
   ${phead(esc(f.name),`${rs.length} rooms · ${fs.length} facilities · ${floorTiles(f)} tiles of floor`,`<button class="btn" data-act="buyFloor">Add floor ${G.floors.length+1}</button>`)}
   <div class="fchips">${nav(prev,"Floor below","◀")}${G.floors.map(x=>`<a class="fchip ${x.id===f.id?"on":""}" href="#floor-${x.id}" aria-label="${esc(x.name)}">${x.number===1?"G":x.number}</a>`).join("")}${nav(next,"Floor above","▶")}</div>
   <div class="card mapcard ${t.kind!=="select"?"building":""}">
+    <div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="switch ${G.settings.instant?"on":""}" data-act="toggle" data-v="instant" role="switch" aria-checked="${!!G.settings.instant}" tabindex="0"><i></i>Test mode: instant building</span></div>
     <div class="mtools" role="toolbar" aria-label="Map tools">${tb("select","Select")}${tb("build","Build area")}${tb("room","Rooms")}${tb("door","Door")}${tb("lift","Lift")}${tb("demolish","Demolish")}</div>
     ${t.kind==="room"?`<div class="ptools" role="toolbar" aria-label="Room types"><span class="tgl">Rooms</span>${RT_KEYS.map(k=>chip("room",k,ROOM_TYPES[k].label)).join("")}<span class="tgl">Facilities</span>${Object.keys(FAC_TYPES).map(k=>chip("fac",k,FAC_SHORT[k])).join("")}</div>`:""}
     <div class="map-wrap"><canvas id="map" role="img" aria-label="Top-down map of ${esc(f.name)}. The lists below give the same rooms and facilities."></canvas>
@@ -2128,9 +2131,9 @@ Object.assign(A,{
       const c=zoneCheck(f,rk,key,p.rect,isPlace?o0.id:null,isPlace);if(!c.ok){res={ok:false,msg:c.why}}
       else{const r=p.rect,job=(f.jobs||[]).filter(j=>overlap(j.rect,r)).reduce((m,j)=>Math.max(m,j.readyAt),0);let o;
         if(isPlace){o=o0;o.rect={...r}}
-        else{const mins=(rk==="room"?45:60)+r.w*r.h;o=rk==="room"?addRoom(f.id,key,false,{...r},c.cost):addFacility(key,f.id,false,{...r},c.cost);o.readyAt=Math.max(G.clock.m+mins,job)}
+        else{const mins=(rk==="room"?45:60)+r.w*r.h;o=rk==="room"?addRoom(f.id,key,false,{...r},c.cost):addFacility(key,f.id,false,{...r},c.cost);o.readyAt=G.settings.instant?0:Math.max(G.clock.m+mins,job);if(G.settings.instant)o.doneNote=1}
         fixDoors(f);U.plan.sel={kind:isRoom(o)?"room":"fac",id:o.id};if(isPlace)U.plan.tool={kind:"select"};
-        res={ok:true,msg:isPlace?`${cap1(itemName(o))} placed.`:`${cap1(itemName(o))} is under construction. Ready in about ${o.readyAt-G.clock.m} minutes.`}}}
+        res={ok:true,msg:isPlace?`${cap1(itemName(o))} placed.`:G.settings.instant?`${cap1(itemName(o))} is built and ready.`:`${cap1(itemName(o))} is under construction. Ready in about ${o.readyAt-G.clock.m} minutes.`}}}
     else if(t.kind==="demolish"){const d=doDemo(f,p.rect);U.plan.sel=null;res={ok:true,msg:`Demolished.${d.refund?" "+money(d.refund)+" refunded.":""}`}}
     else if(t.kind==="lift"&&p.lift){const c=liftCheck(f,p.lift.x,p.lift.y);if(!c.ok)res={ok:false,msg:c.why};else{c.levels.forEach(g=>(g.lifts=g.lifts||[]).push({x:p.lift.x,y:p.lift.y}));addTx("expense","construction",c.cost,`Lift on ${c.levels.length} floor${c.levels.length>1?"s":""}`);siteChanged();res={ok:true,msg:`Lift built on ${c.levels.length} floor${c.levels.length>1?"s":""}.`}}}
     U.plan.pending=null;result(res);
