@@ -223,6 +223,23 @@ td.r,th.r{text-align:right}
 .chart text{fill:var(--muted);font-size:11px;font-family:var(--body)}
 .chart .grid line{stroke:var(--line-2)}
 
+/* floor plan */
+.ptools{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 8px;margin-bottom:6px;touch-action:pan-x;align-items:stretch}
+.tgl{flex:none;writing-mode:vertical-rl;transform:rotate(180deg);font-size:10.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-align:center}
+.tool{flex:none;display:flex;flex-direction:column;align-items:flex-start;gap:3px;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:8px;padding:7px 9px;cursor:grab;min-width:88px;text-align:left;user-select:none;-webkit-user-select:none;touch-action:pan-x}
+.tool:hover{border-color:var(--muted)}
+.tool.on{border-color:var(--brass);background:var(--brass-soft);box-shadow:inset 0 0 0 1px var(--brass)}
+.tool:disabled{opacity:.42;cursor:not-allowed}
+.tool b{font-size:12.5px;white-space:nowrap} .tool span:last-child{font-size:11.5px;color:var(--muted)}
+.fp{display:grid;gap:1px;margin-bottom:2px} .fp i{width:5px;height:5px;background:var(--brass);border-radius:1px}
+.plan-wrap{display:flex;justify-content:center}
+#plan{display:block;touch-action:manipulation;border:1px solid var(--line);border-radius:8px}
+.building #plan{touch-action:none;cursor:crosshair}
+.fchips{display:flex;gap:6px;overflow-x:auto;align-items:center;padding-bottom:2px}
+.fchip{flex:none;min-width:36px;text-align:center;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:7px;padding:4px 10px;font-weight:600;font-size:13px;text-decoration:none}
+.fchip.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.legend i.c{border-radius:50%}
+button.tile,button.fac{font:inherit;color:inherit;text-align:left;cursor:pointer;width:100%}
 @media (max-width: 1000px){
   .g3{grid-template-columns:1fr 1fr}
   .g32{grid-template-columns:1fr}
@@ -397,8 +414,8 @@ function newGame(o){
     savedAt:0
   };
   const f1=addFloor(true),f2=addFloor(true);
-  addFacility("reception",f1.id,true);addFacility("restaurant",f1.id,true);
-  addRoom(f1.id,"queen",true);addRoom(f2.id,"double",true);addRoom(f2.id,"king",true);
+  addFacility("reception",f1.id,true,{side:"n",x:1});addFacility("restaurant",f1.id,true,{side:"s",x:1});
+  addRoom(f1.id,"queen",true,{side:"n",x:5});addRoom(f2.id,"double",true,{side:"n",x:1});addRoom(f2.id,"king",true,{side:"n",x:3});
   [["Reception","Receptionist","Morning"],["Reception","Front desk agent","Evening"],["Housekeeping","Housekeeper","Morning"],["Housekeeping","Room attendant","Evening"],
    ["Kitchen","Line cook","Morning"],["Kitchen","Chef de partie","Evening"],["Restaurant","Waiter","Morning"],["Restaurant","Server","Evening"],["Maintenance","Maintenance technician","Morning"]]
    .forEach(([d,p,s])=>G.employees.push(makeEmployee(d,p,s)));
@@ -412,21 +429,23 @@ function newGame(o){
 }
 function addFloor(instant){
   const n=G.floors.length+1;
-  const f={id:"FL"+(++G.seq.fl),number:n,name:n===1?"Ground floor":`Floor ${n}`,cap:24,status:instant?"open":"construction",readyAt:instant?0:G.clock.m+240,cost:instant?0:floorCost(n),built:G.clock.m};
+  const f={id:"FL"+(++G.seq.fl),number:n,name:n===1?"Ground floor":`Floor ${n}`,cap:22,status:instant?"open":"construction",readyAt:instant?0:G.clock.m+240,cost:instant?0:floorCost(n),built:G.clock.m};
   G.floors.push(f);return f;
 }
 const floorCost=n=>40000+15000*Math.max(0,n-3);
-const floorUsed=fid=>G.rooms.filter(r=>r.floorId===fid).reduce((s,r)=>s+ROOM_TYPES[r.cat].space,0)+G.facilities.filter(f=>f.floorId===fid).reduce((s,f)=>s+FAC_TYPES[f.type].space,0);
+const floorUsed=fid=>itemsOn(fid).filter(o=>o.x!=null).reduce((t,o)=>t+footOf(o)[0],0);
 const floorOf=id=>G.floors.find(f=>f.id===id);
-function addRoom(fid,cat,instant){
+function addRoom(fid,cat,instant,pos){
   const fl=floorOf(fid);const nums=G.rooms.filter(r=>r.floorId===fid).map(r=>r.number%100);let i=1;while(nums.includes(i))i++;
   const t=ROOM_TYPES[cat];
   const r={id:"RM"+String(++G.seq.rm).padStart(4,"0"),number:fl.number*100+i,floorId:fid,cat,price:t.price,status:"available",guestId:null,clean:100,amen:[],history:[],built:G.clock.m};
   if(!instant){addTx("expense","construction",t.cost,`Built ${t.label} room ${r.number}`)}
+  const sp=pos||findSlot(fid,FOOT[cat][0]);r.side=sp?sp.side:"n";r.x=sp?sp.x:null;
   G.rooms.push(r);G.rooms.sort((a,b)=>a.number-b.number);return r;
 }
-function addFacility(type,fid,instant){
+function addFacility(type,fid,instant,pos){
   const f={id:"F"+(++G.seq.f),type,floorId:fid,status:"open",built:G.clock.m,rev:0,uses:0};
+  const sp=pos||findSlot(fid,FFOOT[type][0]);f.side=sp?sp.side:"n";f.x=sp?sp.x:null;
   if(!instant)addTx("expense","construction",FAC_TYPES[type].cost,`Built ${FAC_TYPES[type].label} on ${floorOf(fid).name}`);
   G.facilities.push(f);
   if(type==="storage")G.restaurant.cap+=300;
@@ -858,6 +877,7 @@ let view="dashboard",param=null;
 function route(){
   const h=(location.hash||"").slice(1);
   const m=h.match(/^(guest|floor|room)-(.+)$/);
+  if(h==="plan"&&G){view="floor";param=(U.plan.floor&&floorOf(U.plan.floor))?U.plan.floor:G.floors[0].id;$(".side")?.classList.remove("open");renderAll(true);return}
   if(VIEWS[h]&&h!=="guest"&&h!=="floor"&&h!=="room"){view=h;param=null}
   else if(m){view=m[1];param=m[2]}else{view=h||"dashboard";param=null}
   if(!VIEWS[view]){view="dashboard"}
@@ -866,7 +886,7 @@ function route(){
 }
 
 /* ============================ RENDER: SHELL ============================ */
-const NAV=[["dashboard","Dashboard"],["reception","Reception"],["reservations","Reservations"],["guests","Guests"],["floors","Floors"],["rooms","Rooms"],["housekeeping","Housekeeping"],["restaurant","Restaurant"],["room-service","Room Service"],["amenities","Amenities"],["personnel","Personnel"],["finance","Finance"],["marketing","Marketing"],["reports","Reports"],["administration","Administration"]];
+const NAV=[["dashboard","Dashboard"],["plan","Floor Plan"],["reception","Reception"],["reservations","Reservations"],["guests","Guests"],["floors","Floors"],["rooms","Rooms"],["housekeeping","Housekeeping"],["restaurant","Restaurant"],["room-service","Room Service"],["amenities","Amenities"],["personnel","Personnel"],["finance","Finance"],["marketing","Marketing"],["reports","Reports"],["administration","Administration"]];
 function navCounts(){
   return {reception:arrivals().length+dueStays().length+G.walkins.length,reservations:G.reservations.filter(r=>r.status==="pending").length,housekeeping:G.tasks.filter(t=>t.status==="pending"||t.status==="inspection").length,"room-service":G.requests.filter(q=>q.status==="open").length};
 }
@@ -875,7 +895,7 @@ function shell(){
   <div class="main"><header class="top" id="top"></header><main class="view" id="view"></main></div></div>`;
 }
 function renderNav(){
-  const c=navCounts();const active=view==="guest"?"guests":view==="floor"?"floors":view==="room"?"rooms":view;
+  const c=navCounts();const active=view==="guest"?"guests":view==="floor"?"plan":view==="room"?"rooms":view;
   $("#nav").innerHTML=NAV.map(([k,l],i)=>`<a href="#${k}" class="${active===k?"on":""}"><span class="n">${pad(i+1)}</span><span class="lbl">${l}</span>${c[k]?`<span class="ct">${c[k]}</span>`:""}</a>`).join("");
 }
 function renderTop(){
@@ -902,6 +922,7 @@ function renderMain(scrollTop){
   lastMainHTML=html;
   const st=v.scrollTop;const sx=[...v.querySelectorAll(".tw,.tabs")].map(el=>el.scrollLeft);
   v.innerHTML=html;
+  if(view==="floor")planMount();
   v.scrollTop=scrollTop?0:st;
   if(!scrollTop)v.querySelectorAll(".tw,.tabs").forEach((el,i)=>{if(sx[i])el.scrollLeft=sx[i]});
   if(fid){const el=document.getElementById(fid);if(el){el.focus();if(sel&&el.setSelectionRange)try{el.setSelectionRange(sel[0],sel[1])}catch(e){}}}
@@ -969,7 +990,7 @@ VIEWS.dashboard=()=>{
   </div>
   <div class="grid g32">
     <div class="card"><div class="ch"><h2>Operational alerts</h2></div><div class="stack">${alerts.map(([c,t,d,h])=>`<a class="alert-li ${c}" href="#${h}"><div><b>${esc(t)}</b><div class="small muted">${esc(d)}</div></div></a>`).join("")}</div></div>
-    <div class="card"><div class="ch"><h2>Room status</h2><a class="btn sm" href="#rooms">All rooms</a></div>
+    <div class="card"><div class="ch"><h2>Room status</h2><div class="row"><a class="btn sm" href="#plan">Floor plan</a><a class="btn sm" href="#rooms">All rooms</a></div></div>
       <div class="statusbar">${Object.entries(counts).map(([s,n])=>`<span style="width:${n/total*100}%;background:${colors[s]}" title="${STATUS[s][0]}: ${n}"></span>`).join("")}</div>
       <div class="legend">${Object.entries(counts).map(([s,n])=>`<span><i style="background:${colors[s]}"></i>${STATUS[s][0]} ${n}</span>`).join("")}</div>
       ${career?`<div style="margin-top:16px"><h3>Career objective</h3><p class="small" style="margin:4px 0 0">${esc(career.label)} · reward ${money(career.reward)}${career.note?" · "+esc(career.note):""}</p></div>`:""}
@@ -1067,22 +1088,10 @@ VIEWS.floors=()=>{
   <div class="grid g3">${G.floors.map(f=>{const used=floorUsed(f.id),rs=G.rooms.filter(r=>r.floorId===f.id),fs=G.facilities.filter(x=>x.floorId===f.id);
     return `<a class="card" href="#floor-${f.id}" style="text-decoration:none;color:inherit;display:flex;flex-direction:column;gap:8px"><div class="ch" style="margin:0"><h2>${esc(f.name)}</h2>${f.status==="open"?pill("Open","good"):pill(`Under construction · ${Math.max(0,Math.ceil((f.readyAt-G.clock.m)/60))} h`,"warn")}</div>
     <div class="small muted">${rs.length} rooms · ${fs.length} facilities · ${rs.filter(r=>r.guestId).length} occupied</div>
-    <div>${meter(used/f.cap*100,"brass")}<div class="small muted" style="margin-top:4px">${used} of ${f.cap} space units used</div></div>
+    <div>${meter(used/FRONT*100,"brass")}<div class="small muted" style="margin-top:4px">${used} of ${FRONT} corridor tiles used · tap to open the floor plan</div></div>
     <div>${fs.map(x=>`<span class="chip">${FAC_TYPES[x.type].label}</span>`).join("")}${rs.slice(0,8).map(r=>`<span class="chip">${r.number}</span>`).join("")}${rs.length>8?`<span class="chip">+${rs.length-8}</span>`:""}</div>
     <div class="small muted">Maintenance ${money(40+6*rs.length)}/day</div></a>`}).join("")}</div>`;
 };
-VIEWS.floor=()=>{
-  const f=G.floors.find(x=>x.id===param);if(!f)return `${phead("Floor not found")}<a href="#floors">Back</a>`;
-  const used=floorUsed(f.id),free=f.cap-used,rs=G.rooms.filter(r=>r.floorId===f.id),fs=G.facilities.filter(x=>x.floorId===f.id);
-  const open=f.status==="open";
-  return `<div class="crumb"><a href="#floors">Floors</a> / ${esc(f.name)}</div>
-  ${phead(esc(f.name),`Floor ${f.number} · ${used}/${f.cap} space used · ${free} free${f.cost?` · built for ${money(f.cost)}`:""}`,open?`<button class="btn pri" data-act="addRoomModal" data-id="${f.id}">Add guest room</button><button class="btn" data-act="addFacModal" data-id="${f.id}">Add facility</button>`:"")}
-  ${open?"":`<div class="card">${pill("Under construction","warn")} <span class="muted">Ready at ${clockStr(f.readyAt)}. You can build here once it opens.</span></div>`}
-  <div class="card"><div class="ch"><h2>Guest rooms</h2><span class="small muted">${rs.length} rooms</span></div>
-  ${rs.length?`<div class="tiles">${rs.map(r=>{const s=STATUS[roomStatus(r)];return `<a class="tile ${s[1]}" href="#room-${r.id}"><b>${r.number}</b><span class="small">${ROOM_TYPES[r.cat].label} · ${money(r.price)}</span><span class="small muted">${s[0]}</span>${r.guestId?`<span class="small">${esc(G.guests[r.guestId].name)}</span>`:""}</a>`}).join("")}</div>`:`<div class="empty">No guest rooms on this floor yet.</div>`}</div>
-  <div class="card"><div class="ch"><h2>Facilities</h2></div>${fs.length?`<div class="tiles">${fs.map(x=>`<div class="fac"><b>${FAC_TYPES[x.type].label}</b><span class="small muted">${FAC_TYPES[x.type].space} space · ${money(FAC_TYPES[x.type].op)}/day</span>${pill(x.status==="open"?"Open":"Closed",x.status==="open"?"good":"idle")}</div>`).join("")}</div>`:`<div class="empty">No facilities on this floor.</div>`}</div>`;
-};
-
 VIEWS.rooms=()=>{
   const S=U.rooms;let list=G.rooms.slice();
   if(S.status!=="all")list=list.filter(r=>roomStatus(r)===S.status);
@@ -1092,7 +1101,7 @@ VIEWS.rooms=()=>{
   list=sorter(list,S,{number:r=>r.number,price:r=>r.price,clean:r=>r.clean,cat:r=>ROOM_TYPES[r.cat].q});
   const pg=paginate(list,S);
   const rows=pg.slice.map(r=>`<tr class="click" data-act="go" data-href="#room-${r.id}"><td><b>${r.number}</b><div class="small muted mono">${r.id}</div></td><td>${floorOf(r.floorId).name}</td><td>${ROOM_TYPES[r.cat].label}</td><td class="small">${ROOM_TYPES[r.cat].beds}</td><td class="r">${money(r.price)}</td><td>${roomPill(r)}${r.issue?`<div class="small" style="color:var(--bad)">${esc(r.issue)}</div>`:""}</td><td>${r.guestId?esc(G.guests[r.guestId].name):"—"}</td><td>${meter(r.clean)}</td><td class="small">${r.amen.map(a=>AMENITIES[a].label).join(", ")||"—"}</td></tr>`);
-  return `${phead("Rooms",`${G.rooms.length} rooms across ${G.floors.length} floors`,`<a class="btn pri" href="#floors">Add rooms on a floor</a>`)}
+  return `${phead("Rooms",`${G.rooms.length} rooms across ${G.floors.length} floors`,`<a class="btn pri" href="#plan">Build on the floor plan</a>`)}
   <div class="card"><div class="toolbar">${search("q-rooms","rooms",S.q,"Search room number, ID or guest")}${sel("f-r-st","rooms","status",S.status,[["all","All statuses"],...Object.entries(STATUS).map(([k,v])=>[k,v[0]])])}${sel("f-r-cat","rooms","cat",S.cat,[["all","All categories"],...RT_KEYS.map(k=>[k,ROOM_TYPES[k].label])])}${sel("f-r-fl","rooms","floor",S.floor,[["all","All floors"],...G.floors.map(f=>[f.id,f.name])])}</div>
   ${tableHTML([{h:"Room",sort:"number"},{h:"Floor"},{h:"Category",sort:"cat"},{h:"Beds"},{h:"Nightly",r:1,sort:"price"},{h:"Status"},{h:"Guest"},{h:"Cleanliness",sort:"clean"},{h:"Amenities"}],rows,{sortKey:"rooms",state:S,empty:"No rooms match these filters."})}${pg.html}</div>`;
 };
@@ -1105,7 +1114,7 @@ VIEWS.room=()=>{
   <div class="card"><div class="prof"><div class="avatar">${r.number}</div><div style="flex:1;min-width:200px"><h1>Room ${r.number}</h1><div class="row small muted" style="margin-top:4px"><span class="mono">${r.id}</span>${roomPill(r)}<span>${t.label} · ${t.beds} · sleeps ${t.max}</span></div></div>
   <div style="min-width:160px"><div class="small muted">Cleanliness</div><div style="font-family:var(--display);font-size:24px;font-weight:700">${Math.round(r.clean)}%</div>${meter(r.clean)}</div></div></div>
   <div class="grid g2">
-   <div class="card"><h2>Details</h2><dl class="kv"><dt>Floor</dt><dd>${esc(fl.name)}</dd><dt>Category</dt><dd>${t.label}</dd><dt>Bed configuration</dt><dd>${t.beds}</dd><dt>Space</dt><dd>${t.space} units</dd><dt>Assigned guest</dt><dd>${r.guestId?guestLink(r.guestId):"None"}</dd><dt>Maintenance</dt><dd>${r.issue?`<span style="color:var(--bad)">${esc(r.issue)}</span>`:r.status==="maintenance"?"Under maintenance":"No issues"}</dd>${st?`<dt>Departs</dt><dd>Day ${st.departDay}</dd>`:""}</dl>
+   <div class="card"><h2>Details</h2><dl class="kv"><dt>Floor</dt><dd>${esc(fl.name)}</dd><dt>Category</dt><dd>${t.label}</dd><dt>Bed configuration</dt><dd>${t.beds}</dd><dt>Footprint</dt><dd>${FOOT[r.cat][0]} × ${FOOT[r.cat][1]} tiles · <a href="#" data-act="showOnPlan" data-id="${r.id}">show on floor plan</a></dd><dt>Assigned guest</dt><dd>${r.guestId?guestLink(r.guestId):"None"}</dd><dt>Maintenance</dt><dd>${r.issue?`<span style="color:var(--bad)">${esc(r.issue)}</span>`:r.status==="maintenance"?"Under maintenance":"No issues"}</dd>${st?`<dt>Departs</dt><dd>Day ${st.departDay}</dd>`:""}</dl>
    <h3 style="margin-top:14px">Nightly price</h3><div class="row" style="margin-top:6px"><input type="number" id="price-${r.id}" min="20" max="5000" value="${r.price}" style="width:110px"><button class="btn sm pri" data-act="setPrice" data-id="${r.id}">Save price</button><span class="small muted">List price ${money(t.price)}</span></div>
    <h3 style="margin-top:14px">Status controls</h3><div class="row" style="margin-top:6px">
      ${r.status==="maintenance"||r.status==="out_of_service"?`<button class="btn sm" data-act="roomService" data-id="${r.id}" data-v="restore">Return to service</button>`:`<button class="btn sm" data-act="roomService" data-id="${r.id}" data-v="maintenance" ${vacant&&r.status==="available"?"":"disabled"}>Send to maintenance</button><button class="btn sm" data-act="roomService" data-id="${r.id}" data-v="out_of_service" ${vacant&&r.status==="available"?"":"disabled"}>Take out of service</button>`}
@@ -1113,7 +1122,7 @@ VIEWS.room=()=>{
      ${r.issue?`<button class="btn sm" data-act="repair" data-id="${r.id}">Repair now · $250</button>`:""}
    </div>${vacant?"":`<p class="small muted">Status changes need the room to be vacant.</p>`}</div>
    <div class="card"><h2>Amenities</h2><div class="list">${Object.entries(AMENITIES).map(([k,a])=>{const has=r.amen.includes(k);const ok=!a.minQ||t.q>=a.minQ;return `<div class="li"><div class="grow"><div class="t">${a.label}</div><div class="d">+${a.sat} satisfaction${a.biz?` · +${a.biz} for business travelers`:""}${k==="minibar"?" · nightly minibar sales":""}${!ok?" · Deluxe or better only":""}</div></div>${has?pill("Installed","good"):`<button class="btn sm" data-act="amen" data-id="${r.id}" data-v="${k}" ${ok&&canAfford(a.cost)?"":"disabled"}>Install · ${money(a.cost)}</button>`}</div>`}).join("")}</div>
-   <h3 style="margin-top:14px">Upgrade category</h3>${higher.length?`<div class="row" style="margin-top:6px"><select id="up-${r.id}">${higher.map(k=>`<option value="${k}">${ROOM_TYPES[k].label} · ${money(ROOM_TYPES[k].cost-t.cost+1500)} · +${ROOM_TYPES[k].space-t.space} space</option>`).join("")}</select><button class="btn sm pri" data-act="upgrade" data-id="${r.id}" ${vacant?"":"disabled"}>Upgrade</button></div>`:`<p class="small muted">No higher category available${G.mode==="career"?" yet. Career objectives unlock more":""}.</p>`}
+   <h3 style="margin-top:14px">Upgrade category</h3>${higher.length?`<div class="row" style="margin-top:6px"><select id="up-${r.id}">${higher.map(k=>`<option value="${k}">${ROOM_TYPES[k].label} · ${money(ROOM_TYPES[k].cost-t.cost+1500)} · ${FOOT[k][0]} tiles wide</option>`).join("")}</select><button class="btn sm pri" data-act="upgrade" data-id="${r.id}" ${vacant?"":"disabled"}>Upgrade</button></div>`:`<p class="small muted">No higher category available${G.mode==="career"?" yet. Career objectives unlock more":""}.</p>`}
    </div></div>
   <div class="grid g2"><div class="card"><h2>Bookings on this room</h2>${upcoming.length?tableHTML([{h:"Guest"},{h:"Dates"},{h:"Status"}],upcoming.map(x=>`<tr><td>${guestLink(x.guestId)}</td><td>Day ${x.arrival} → ${x.arrival+x.nights}</td><td>${pill(x.status==="inhouse"?"In house":"Confirmed",x.status==="inhouse"?"brass":"info")}</td></tr>`)):`<div class="empty">No current or upcoming bookings.</div>`}</div>
   <div class="card"><h2>Stay history</h2>${r.history.length?tableHTML([{h:"Guest"},{h:"Dates"},{h:"Paid",r:1}],r.history.map(h=>`<tr><td>${G.guests[h.guestId]?guestLink(h.guestId):esc(h.name)}</td><td>Day ${h.from}–${h.to}</td><td class="r">${money(h.total)}</td></tr>`)):`<div class="empty">No completed stays yet.</div>`}</div></div>`;
@@ -1176,11 +1185,11 @@ VIEWS["room-service"]=()=>{
 VIEWS.amenities=()=>{
   const keys=Object.keys(FAC_TYPES).filter(k=>!FAC_TYPES[k].core);
   const built=G.facilities;
-  return `${phead("Amenities","Build facilities on any floor with free space. Each needs staff from its department to perform well.")}
+  return `${phead("Amenities","Build facilities on any floor plan with a wide enough gap. Each needs staff from its department to perform well.")}
   <div class="card"><div class="ch"><h2>Your facilities</h2></div>${tableHTML([{h:"Facility"},{h:"Floor"},{h:"Status"},{h:"Daily cost",r:1},{h:"Visits",r:1},{h:""}],built.map(f=>`<tr><td><b>${FAC_TYPES[f.type].label}</b></td><td><a href="#floor-${f.floorId}">${esc(floorOf(f.floorId).name)}</a></td><td>${pill(f.status==="open"?"Open":"Closed",f.status==="open"?"good":"idle")}</td><td class="r">${money(FAC_TYPES[f.type].op)}</td><td class="r">${f.uses}</td><td class="r">${FAC_TYPES[f.type].core?`<span class="small muted">Core</span>`:`<button class="btn sm" data-act="facToggle" data-id="${f.id}">${f.status==="open"?"Close":"Reopen"}</button>`}</td></tr>`))}</div>
   <div class="card"><div class="ch"><h2>Build a facility</h2><span class="small muted">Prices for spa, gym and events are set in Finance</span></div>
   <div class="tiles" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">${keys.map(k=>{const F=FAC_TYPES[k];const locked=!G.unlocks.facs.includes(k);const has=built.some(b=>b.type===k);
-    return `<div class="fac" style="gap:6px"><div class="ch" style="margin:0"><b>${F.label}</b>${locked?pill("Locked","idle"):has?pill("Built","good"):""}</div><div class="small muted">${money(F.cost)} · ${money(F.op)}/day · ${F.space} space</div><div class="small">Staff: ${F.dept} · Brings: ${F.rev}</div><button class="btn sm ${locked?"":"pri"}" data-act="buildFacModal" data-v="${k}" ${locked||!canAfford(F.cost)?"disabled":""}>${locked?"Unlock via career objectives":"Build"}</button></div>`}).join("")}</div></div>`;
+    return `<div class="fac" style="gap:6px"><div class="ch" style="margin:0"><b>${F.label}</b>${locked?pill("Locked","idle"):has?pill("Built","good"):""}</div><div class="small muted">${money(F.cost)} · ${money(F.op)}/day · ${FFOOT[k][0]} × ${FFOOT[k][1]} tiles</div><div class="small">Staff: ${F.dept} · Brings: ${F.rev}</div><button class="btn sm ${locked?"":"pri"}" data-act="buildFacModal" data-v="${k}" ${locked||!canAfford(F.cost)?"disabled":""}>${locked?"Unlock via career objectives":"Build"}</button></div>`}).join("")}</div></div>`;
 };
 
 VIEWS.personnel=()=>{
@@ -1362,19 +1371,12 @@ const A={
   doCheckout(){const r=doCheckout(payState.sid,payState.method);closeModal();result(r)},
   extend(d){result(extendStay(d.id))},
   buyFloor(){const n=G.floors.length+1,c=floorCost(n);if(!canAfford(c))return toast(`You need ${money(c)} to build floor ${n}.`,"bad");const f=addFloor(false);addTx("expense","construction",c,`Construction of ${f.name}`);note("info",`Construction started on ${f.name}. Ready in 4 game hours.`,"floor-"+f.id);renderAll()},
-  addRoomModal(d){openModal(()=>{const f=floorOf(d.id);const free=f.cap-floorUsed(f.id);
-    return {title:`Add a guest room · ${esc(f.name)}`,body:`<p class="small muted" style="margin:0">${free} space units free on this floor.</p>${RT_KEYS.map(k=>{const t=ROOM_TYPES[k];const locked=!G.unlocks.rooms.includes(k);const ok=!locked&&t.space<=free&&canAfford(t.cost);return `<div class="opt"><div><b>${t.label}</b> <span class="small muted">· ${t.beds} · sleeps ${t.max}</span><div class="small">${money(t.cost)} to build · ${t.space} space · list ${money(t.price)}/night</div>${locked?`<div class="small muted">Locked: complete career objectives</div>`:t.space>free?`<div class="small" style="color:var(--bad)">Not enough space</div>`:""}</div><button class="btn sm pri" data-act="doAddRoom" data-id="${f.id}" data-v="${k}" ${ok?"":"disabled"}>Build</button></div>`}).join("")}`}})},
-  doAddRoom(d){const t=ROOM_TYPES[d.v];const f=floorOf(d.id);if(!canAfford(t.cost)||t.space>f.cap-floorUsed(f.id))return toast("Can't build that room.","bad");const r=addRoom(d.id,d.v,false);closeModal();toast(`Room ${r.number} (${t.label}) is ready to sell.`,"good");renderAll()},
-  addFacModal(d){openModal(()=>{const f=floorOf(d.id);const free=f.cap-floorUsed(f.id);const ks=Object.keys(FAC_TYPES).filter(k=>!FAC_TYPES[k].core);
-    return {title:`Add a facility · ${esc(f.name)}`,body:`<p class="small muted" style="margin:0">${free} space units free.</p>${ks.map(k=>{const F=FAC_TYPES[k];const locked=!G.unlocks.facs.includes(k);const ok=!locked&&F.space<=free&&canAfford(F.cost);return `<div class="opt"><div><b>${F.label}</b><div class="small">${money(F.cost)} · ${money(F.op)}/day · ${F.space} space · ${F.rev}</div>${locked?`<div class="small muted">Locked</div>`:""}</div><button class="btn sm pri" data-act="doAddFac" data-id="${f.id}" data-v="${k}" ${ok?"":"disabled"}>Build</button></div>`}).join("")}`}})},
-  buildFacModal(d){openModal(()=>{const F=FAC_TYPES[d.v];return {title:`Build ${F.label}`,body:`<p class="small muted" style="margin:0">Needs ${F.space} space units. Choose a floor.</p>${G.floors.map(f=>{const free=f.cap-floorUsed(f.id);const ok=f.status==="open"&&free>=F.space&&canAfford(F.cost);return `<div class="opt"><div><b>${esc(f.name)}</b><div class="small muted">${free} free${f.status!=="open"?" · under construction":""}</div></div><button class="btn sm pri" data-act="doAddFac" data-id="${f.id}" data-v="${d.v}" ${ok?"":"disabled"}>Build here · ${money(F.cost)}</button></div>`}).join("")}`}})},
-  doAddFac(d){const F=FAC_TYPES[d.v];const f=floorOf(d.id);if(!canAfford(F.cost)||F.space>f.cap-floorUsed(f.id))return toast("Can't build that here.","bad");addFacility(d.v,d.id,false);closeModal();toast(`${F.label} opened on ${f.name}.`,"good");renderAll()},
   facToggle(d){const f=G.facilities.find(x=>x.id===d.id);f.status=f.status==="open"?"closed":"open";renderAll()},
   setPrice(d){const r=G.rooms.find(x=>x.id===d.id);const v=Math.round(+$("#price-"+d.id).value);if(!(v>=20&&v<=5000))return toast("Enter a price between $20 and $5,000.","bad");r.price=v;toast(`Room ${r.number} now ${money(v)}/night. Existing bookings keep their rate.`,"good");renderAll()},
   setCatPrice(d){const v=Math.round(+$("#cat-"+d.v).value);if(!(v>=20&&v<=5000))return toast("Enter a price between $20 and $5,000.","bad");G.rooms.filter(r=>r.cat===d.v).forEach(r=>r.price=v);toast(`All ${ROOM_TYPES[d.v].label} rooms set to ${money(v)}/night.`,"good");renderAll()},
   amen(d){const r=G.rooms.find(x=>x.id===d.id);const a=AMENITIES[d.v];if(!canAfford(a.cost)||r.amen.includes(d.v))return;r.amen.push(d.v);addTx("expense","furniture",a.cost,`${a.label} installed in room ${r.number}`);toast(`${a.label} installed in room ${r.number}.`,"good");renderAll()},
   upgrade(d){const r=G.rooms.find(x=>x.id===d.id);const k=$("#up-"+d.id).value;const T=ROOM_TYPES[k],O=ROOM_TYPES[r.cat];const cost=T.cost-O.cost+1500;const f=floorOf(r.floorId);
-    if(r.guestId)return toast("Upgrade needs a vacant room.","bad");if(T.space-O.space>f.cap-floorUsed(f.id))return toast("Not enough space on this floor.","bad");if(!canAfford(cost))return toast(`Upgrade costs ${money(cost)}.`,"bad");
+    if(r.guestId)return toast("Upgrade needs a vacant room.","bad");if(r.x!=null&&!slotFree(r.floorId,r.side,r.x,FOOT[k][0],r.id))return toast(`A ${T.label} is ${FOOT[k][0]} tiles wide and there is no space beside this room. Move it on the floor plan first.`,"bad");if(!canAfford(cost))return toast(`Upgrade costs ${money(cost)}.`,"bad");
     if(G.reservations.some(x=>x.roomId===r.id&&x.status==="accepted"&&ROOM_TYPES[k].max<x.party))return toast("A confirmed booking doesn't fit the new layout.","bad");
     r.cat=k;r.price=T.price;addTx("expense","construction",cost,`Upgraded room ${r.number} to ${T.label}`);toast(`Room ${r.number} is now ${T.label}.`,"good");renderAll()},
   roomService(d){const r=G.rooms.find(x=>x.id===d.id);if(d.v==="restore"){r.status="available";r.issue=null}else{if(r.guestId||r.status!=="available")return;if(G.reservations.some(x=>x.roomId===r.id&&x.status==="accepted"))return toast("Reassign this room's confirmed bookings first.","bad");r.status=d.v}renderAll()},
@@ -1408,7 +1410,7 @@ const A={
   exportSave(){const code=serialize();openModal(()=>({title:"Save code",body:`<p class="small muted" style="margin:0">Copy this text somewhere safe. Paste it into “Load save code” to restore this hotel.</p><textarea id="save-code" readonly>${esc(code)}</textarea>`,foot:`<button class="btn pri" data-act="copySave">Copy to clipboard</button>`}))},
   copySave(){const t=$("#save-code");try{navigator.clipboard.writeText(t.value).then(()=>toast("Copied.","good"),()=>{t.select();toast("Select all and copy manually.")})}catch(e){t.select();toast("Select all and copy manually.")}},
   importModal(){openModal(()=>({title:"Load save code",body:`<p class="small muted" style="margin:0">This replaces your current hotel.</p><textarea id="load-code" placeholder="Paste save code"></textarea>`,foot:`<button class="btn" data-act="closeModal">Cancel</button><button class="btn pri" data-act="doImport">Load hotel</button>`}))},
-  doImport(){try{const s=JSON.parse($("#load-code").value);if(!s||!s.clock||!s.rooms)throw 0;G=s;closeModal();saveNow();renderAll(true);toast("Hotel loaded.","good")}catch(e){toast("That save code isn't valid.","bad")}},
+  doImport(){try{const s=JSON.parse($("#load-code").value);if(!s||!s.clock||!s.rooms)throw 0;G=s;migratePlan();closeModal();saveNow();renderAll(true);toast("Hotel loaded.","good")}catch(e){toast("That save code isn't valid.","bad")}},
   newHotelModal(){openModal(()=>({title:"Start a new hotel?",body:`<p style="margin:0">This permanently replaces <b>${esc(G.name)}</b> and all of its history.</p>`,foot:`<button class="btn" data-act="closeModal">Keep playing</button><button class="btn danger" data-act="newHotel">Replace hotel</button>`}))},
   newHotel(){closeModal();G=null;try{localStorage.removeItem(LS_KEY)}catch(e){}if(dbDoc)dbDoc.delete().catch(()=>{});showSetup()},
   setupMode(d){setupState.mode=d.v;renderSetup()},
@@ -1428,10 +1430,12 @@ document.addEventListener("click",e=>{
   if(el.tagName==="A"&&el.dataset.act==="hireDept"){fn(el.dataset,el,e);return}
   e.preventDefault();fn(el.dataset,el,e);
 });
-document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeModal();U.notesOpen=false;$("#notes").innerHTML=""}if((e.key==="Enter"||e.key===" ")&&e.target.matches(".switch,[role=switch]")){e.preventDefault();e.target.click()}});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(G&&view==="floor"&&U.plan.tool&&!modalFn){U.plan.tool=null;U.plan.pending=null;renderMain()}closeModal();U.notesOpen=false;$("#notes").innerHTML=""}if((e.key==="Enter"||e.key===" ")&&e.target.matches(".switch,[role=switch]")){e.preventDefault();e.target.click()}});
 document.addEventListener("change",e=>{const el=e.target.closest("[data-ch]");if(el&&CH[el.dataset.ch])CH[el.dataset.ch](el)});
 document.addEventListener("input",e=>{const el=e.target.closest("[data-in]");if(el){const s=U[el.dataset.in];s.q=el.value;s.page=1;renderMain()}});
 window.addEventListener("hashchange",route);
+document.addEventListener("pointerdown",()=>{touching=true;lastTouch=Date.now()},{passive:true,capture:true});
+document.addEventListener("pointerup",()=>{touching=false;lastTouch=Date.now()},{passive:true,capture:true});
 document.addEventListener("touchstart",()=>{touching=true;lastTouch=Date.now()},{passive:true});
 document.addEventListener("touchend",()=>{touching=false;lastTouch=Date.now()},{passive:true});
 document.addEventListener("touchcancel",()=>{touching=false;lastTouch=Date.now()},{passive:true});
@@ -1455,6 +1459,414 @@ function renderSetup(){
   <button class="btn pri" type="submit" style="padding:10px">Open the hotel</button></form></div>`;
 }
 
+/* ============================ FLOOR PLAN (2D, top-down) ============================ */
+/* Grid: 12 × 7 tiles. Column 0 is the stairs and lift. Row 3 is the corridor.
+   Rooms and facilities sit flush against the corridor on its north side (rows 0–2)
+   or south side (rows 4–6), so every one has a door onto the corridor. */
+const GW=12,GH=7,FRONT=22;
+const FOOT={single:[2,2],double:[2,3],queen:[2,3],king:[3,3],deluxe:[3,3],executive:[4,3],family:[4,3],penthouse:[6,3]};
+const FFOOT={reception:[4,2],restaurant:[5,3],gym:[3,3],pool:[5,3],spa:[4,3],shop:[3,2],bar:[4,3],conference:[5,3],business:[3,2],parking:[6,3],kids:[4,3],laundry:[3,2],storage:[2,2],staff:[3,2]};
+const FAC_SHORT={reception:"Reception",restaurant:"Restaurant",gym:"Gym",pool:"Pool",spa:"Spa",shop:"Shop",bar:"Bar",conference:"Conference",business:"Business",parking:"Parking",kids:"Kids club",laundry:"Laundry",storage:"Storage",staff:"Staff room"};
+const FAC_BY_LABEL=Object.fromEntries(Object.entries(FAC_TYPES).map(([k,v])=>[v.label,k]));
+const STATUS_FILL={available:["good-soft","good"],reserved:["info-soft","info"],occupied:["brass-soft","brass"],checkout_due:["warn-soft","warn"],cleaning_required:["bad-soft","bad"],cleaning:["info-soft","info"],inspection:["warn-soft","warn"],maintenance:["idle-soft","idle"],out_of_service:["idle-soft","idle"]};
+const footOf=o=>o.cat?FOOT[o.cat]:FFOOT[o.type];
+const isRoom=o=>!!o.cat;
+const itemName=o=>isRoom(o)?`room ${o.number}`:FAC_TYPES[o.type].label;
+const hsh=s=>{let h=2166136261;for(const c of String(s))h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0};
+function itemsOn(fid){return G.rooms.filter(r=>r.floorId===fid).concat(G.facilities.filter(f=>f.floorId===fid))}
+function rectOf(o){const [w,h]=footOf(o);return {x:o.x,y:o.side==="n"?3-h:4,w,h}}
+function slotFree(fid,side,x,w,ignore){if(x<1||x+w>GW)return false;return !itemsOn(fid).some(o=>o.id!==ignore&&o.x!=null&&o.side===side&&x<o.x+footOf(o)[0]&&o.x<x+w)}
+function findSlot(fid,w){for(const side of ["n","s"])for(let x=1;x+w<=GW;x++)if(slotFree(fid,side,x,w))return {side,x};return null}
+function planItem(id){return G.rooms.find(r=>r.id===id)||G.facilities.find(f=>f.id===id)}
+function migratePlan(){
+  if(!G)return;
+  G.floors.forEach(f=>{f.cap=FRONT});
+  const core=G.facilities.filter(f=>FAC_TYPES[f.type].core),rest=G.facilities.filter(f=>!FAC_TYPES[f.type].core);
+  for(const o of core.concat(G.rooms.slice().sort((a,b)=>a.number-b.number),rest)){
+    if(o.x!==undefined)continue;o.x=null;o.side="n";
+    const s=findSlot(o.floorId,footOf(o)[0]);if(s){o.x=s.x;o.side=s.side}
+  }
+}
+
+const PL={canvas:null,ctx:null,T:30,dpr:1,raf:null,last:0,lastSync:0,first:true,floor:null,hover:null,down:null,drag:null,dragTool:null,colors:null,colorsAt:0,dyn:"",dynList:""};
+const AG=new Map();
+U.plan={floor:null,tool:null,pending:null,sel:null};
+function parseTool(s){const [kind,key]=s.split(":");return kind==="move"?{kind,id:key}:{kind,key}}
+function planToolFoot(t){return t.kind==="room"?FOOT[t.key]:t.kind==="fac"?FFOOT[t.key]:footOf(planItem(t.id))}
+function planToolCost(t){if(t.kind==="room")return ROOM_TYPES[t.key].cost;if(t.kind==="fac")return FAC_TYPES[t.key].cost;const o=planItem(t.id);return o&&o.x==null?0:250}
+function planCheck(t,slot){
+  const fl=floorOf(U.plan.floor);if(!fl||fl.status!=="open")return {ok:false,why:"This floor is still under construction."};
+  if(t.kind==="room"&&!G.unlocks.rooms.includes(t.key))return {ok:false,why:"Locked. Complete career objectives to unlock it."};
+  if(t.kind==="fac"&&!G.unlocks.facs.includes(t.key))return {ok:false,why:"Locked. Complete career objectives to unlock it."};
+  if(t.kind==="move"){const o=planItem(t.id);if(!o)return {ok:false,why:"That no longer exists."};if(o.floorId!==fl.id)return {ok:false,why:"Open its own floor to move it."}}
+  const [w]=planToolFoot(t);
+  if(!slotFree(fl.id,slot.side,slot.x,w,t.kind==="move"?t.id:null))return {ok:false,why:"Something is already there. Pick an empty stretch along the corridor."};
+  const cost=planToolCost(t);if(!canAfford(cost))return {ok:false,why:`You need ${money(cost)}.`};
+  return {ok:true};
+}
+function slotAt(tx,ty,w){return {side:ty<3.5?"n":"s",x:clamp(Math.round(tx-w/2),1,GW-w)}}
+
+/* ---------- people on the plan ---------- */
+function facPick(type,id){const l=G.facilities.filter(f=>f.type===type&&f.x!=null&&(f.status==="open"||FAC_TYPES[type].core));return l.length?l[hsh(id)%l.length]:null}
+function spotIn(o,seed,zone){
+  const r=rectOf(o),h=hsh(seed),fx=(h%997)/997,fy=((h>>>10)%991)/991;
+  const x=r.x+.45+fx*(r.w-.9);let y=r.y+.45+fy*(r.h-.9);
+  if(zone==="back")y=o.side==="n"?r.y+.42:r.y+r.h-.42;
+  if(zone==="front")y=o.side==="n"?r.y+r.h-.42:r.y+.42;
+  return {x,y};
+}
+const STAFF_POST={Reception:[["reception","back"]],Management:[["reception","back"]],"Guest services":[["conference"],["business"],["reception","front"]],Kitchen:[["restaurant","back"]],Restaurant:[["bar"],["restaurant"]],Housekeeping:[["laundry"],["staff"]],Maintenance:[["storage"],["staff"]],Spa:[["spa"]],Fitness:[["gym"],["pool"]],Security:[]};
+function planTargets(fid){
+  const out={};const ground=G.floors[0];
+  const put=(id,o,kind,ref,zone)=>{if(!o||o.floorId!==fid||o.x==null)return;const p=spotIn(o,id+(zone||""),zone);out[id]={key:o.id+(zone||""),x:p.x,y:p.y,kind,ref}};
+  for(const s of Object.values(G.stays)){
+    const g=G.guests[s.guestId];if(!g)continue;const loc=g.loc||"";let o=null;
+    if(loc.startsWith("Room "))o=G.rooms.find(r=>r.id===s.roomId);
+    else if(loc==="Reception"||loc==="Lobby")o=facPick("reception",g.id,fid);
+    else if(FAC_BY_LABEL[loc])o=facPick(FAC_BY_LABEL[loc],g.id,fid);
+    put(g.id,o,"guest",g.id,loc==="Reception"?"front":null);
+  }
+  for(const w of G.walkins)put(w.guestId,facPick("reception",w.guestId,fid),"guest",w.guestId,"front");
+  for(const e of G.employees){
+    if(!onDuty(e))continue;let o=null,zone=null;
+    if(e.assign){if(e.assign.kind==="task"){const t=G.tasks.find(x=>x.id===e.assign.id);o=t&&G.rooms.find(r=>r.id===t.roomId)}else{const q=G.requests.find(x=>x.id===e.assign.id);o=q&&G.rooms.find(r=>r.id===q.roomId)}}
+    if(!o)for(const [t,z] of (STAFF_POST[e.dept]||[])){o=facPick(t,e.id,fid);if(o){zone=z||null;break}}
+    if(!o){
+      if(ground&&ground.id===fid){const h=hsh(e.id);let x=1.5+(h%80)/10;if(e.dept==="Security")x=1.5+Math.floor((G.clock.m/5+h%9)%10);
+        out[e.id]={key:"corr"+Math.round(x*2),x,y:3.5+((h>>>5)%2?.2:-.2),kind:"staff",ref:e.id}}
+      continue;
+    }
+    put(e.id,o,"staff",e.id,zone);
+  }
+  return out;
+}
+function regionItem(x,y,fid){if(y>=3&&y<4)return null;return itemsOn(fid).find(o=>{if(o.x==null)return false;const r=rectOf(o);return x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h})||null}
+function buildPath(ax,ay,bx,by,fid,lane){
+  const A=regionItem(ax,ay,fid),B=regionItem(bx,by,fid);
+  if(A&&B&&A.id===B.id)return [{x:bx,y:by}];
+  const cy=3.5+lane,p=[];
+  const door=o=>{const r=rectOf(o);return {x:r.x+r.w/2,y:o.side==="n"?2.85:4.15}};
+  if(A){const d=door(A);p.push(d,{x:d.x,y:cy})}else p.push({x:ax,y:cy});
+  if(B){const d=door(B);p.push({x:d.x,y:cy},d)}else p.push({x:bx,y:cy});
+  p.push({x:bx,y:by});return p;
+}
+function syncAgents(first){
+  const fid=PL.floor,tg=planTargets(fid);
+  for(const id in tg){
+    const t=tg[id];let a=AG.get(id);
+    if(!a){a={id,x:first?t.x:.5,y:first?t.y:3.5,path:[],key:null,lane:((hsh(id)%5)-2)*.08};AG.set(id,a)}
+    a.kind=t.kind;a.ref=t.ref;a.exiting=false;
+    if(a.key!==t.key){a.key=t.key;a.home=t;if(first){a.x=t.x;a.y=t.y;a.path=[]}else a.path=buildPath(a.x,a.y,t.x,t.y,fid,a.lane)}
+  }
+  for(const [id,a] of AG)if(!tg[id]&&!a.exiting){a.exiting=true;a.key=null;a.path=buildPath(a.x,a.y,.5,3.5,fid,a.lane)}
+}
+function moveAgents(dist,dt){
+  for(const [id,a] of AG){
+    let d=dist;
+    while(d>0&&a.path.length){const p=a.path[0],dx=p.x-a.x,dy=p.y-a.y,l=Math.hypot(dx,dy);if(l<=d){a.x=p.x;a.y=p.y;a.path.shift();d-=l}else{a.x+=dx/l*d;a.y+=dy/l*d;d=0}}
+    if(a.exiting&&!a.path.length){AG.delete(id);continue}
+    if(!a.path.length&&a.home&&rnd()<dt*.12){const o=regionItem(a.x,a.y,PL.floor);if(o){const r=rectOf(o);a.path=[{x:clamp(a.x+(rnd()-.5)*.9,r.x+.35,r.x+r.w-.35),y:clamp(a.y+(rnd()-.5)*.7,r.y+.35,r.y+r.h-.35)}]}}
+  }
+}
+
+/* ---------- drawing ---------- */
+function planColors(){const cs=getComputedStyle(document.documentElement);const c={};["bg","surface","surface-2","line","line-2","text","muted","brass","brass-soft","good","good-soft","warn","warn-soft","bad","bad-soft","info","info-soft","idle","idle-soft"].forEach(k=>c[k]=cs.getPropertyValue("--"+k).trim()||"#888");return c}
+function rr(x,a,b,w,h,r){r=Math.min(r,w/2,h/2);x.beginPath();x.moveTo(a+r,b);x.arcTo(a+w,b,a+w,b+h,r);x.arcTo(a+w,b+h,a,b+h,r);x.arcTo(a,b+h,a,b,r);x.arcTo(a,b,a+w,b,r);x.closePath()}
+function drawFurniture(o,px,py,pw,ph){
+  const x=PL.ctx,C=PL.colors,T=PL.T,north=o.side==="n";
+  const back=north?py+T*.16:py+ph-T*.16,dir=north?1:-1;const at=d=>back+dir*d;
+  x.lineWidth=1;
+  const box=(cx,cy,w,h,fill,stroke,r)=>{rr(x,cx-w/2,cy-h/2,w,h,r??2);x.fillStyle=fill;x.fill();if(stroke){x.strokeStyle=stroke;x.stroke()}};
+  const dot=(cx,cy,r,fill,stroke)=>{x.beginPath();x.arc(cx,cy,r,0,Math.PI*2);x.fillStyle=fill;x.fill();if(stroke){x.strokeStyle=stroke;x.stroke()}};
+  const bed=(cx,w,len)=>{box(cx,at(len/2),w,len,C.surface,C.muted,3);box(cx,at(T*.13),w*.78,T*.15,C["line-2"],null,2)};
+  const stand=cx=>box(cx,at(T*.15),T*.2,T*.2,C["line-2"],C.line,2);
+  const cx=px+pw/2;
+  if(o.cat){
+    switch(o.cat){
+      case "single":bed(cx,T*.6,T*1.05);stand(cx+T*.6);break;
+      case "double":bed(cx-T*.42,T*.56,T*1.05);bed(cx+T*.42,T*.56,T*1.05);break;
+      case "queen":bed(cx,T*.9,T*1.15);stand(cx+T*.72);stand(cx-T*.72);break;
+      case "king":bed(cx,T*1.15,T*1.2);stand(cx+T*.92);stand(cx-T*.92);box(cx,at(T*2.1),T*.9,T*.3,C["line-2"],C.line,2);break;
+      case "deluxe":bed(cx-T*.35,T*1.15,T*1.2);stand(cx+T*.45);box(px+pw-T*.42,at(T*1.25),T*.42,T*1.05,C["brass-soft"],C.muted,4);break;
+      case "executive":bed(cx-T*.7,T*1.15,T*1.2);box(px+pw-T*.6,at(T*.45),T*.85,T*.4,C["line-2"],C.muted,2);dot(px+pw-T*.6,at(T*.9),T*.14,C.surface,C.muted);box(cx+T*.4,at(T*1.95),T*1.1,T*.35,C["brass-soft"],C.muted,4);break;
+      case "family":bed(cx-T*1.1,T*.9,T*1.15);bed(cx,T*.9,T*1.15);box(px+pw-T*.45,at(T*.6),T*.55,T*1.0,C.surface,C.muted,2);box(px+pw-T*.45,at(T*.6),T*.4,T*.06,C.muted,null,0);dot(cx-T*.5,at(T*2.05),T*.18,C["warn-soft"],C.warn);break;
+      case "penthouse":bed(px+T*1.4,T*1.35,T*1.3);stand(px+T*2.3);stand(px+T*.5);
+        box(px+pw-T*1.4,at(T*.4),T*1.8,T*.38,C["brass-soft"],C.muted,4);box(px+pw-T*2.15,at(T*1.0),T*.38,T*1.0,C["brass-soft"],C.muted,4);
+        dot(px+pw-T*1.3,at(T*1.15),T*.28,C.surface,C.muted);dot(px+pw-T*.35,at(T*2.2),T*.2,C["good-soft"],C.good);break;
+    }
+    return;
+  }
+  const r=rectOf(o),cols=r.w,front=north?py+ph-T*.55:py+T*.55;
+  switch(o.type){
+    case "reception":box(cx,at(T*.7),pw*.62,T*.32,C["brass-soft"],C.brass,4);dot(px+T*.35,at(T*.3),T*.16,C["good-soft"],C.good);dot(px+pw-T*.35,at(T*.3),T*.16,C["good-soft"],C.good);break;
+    case "restaurant":box(cx,at(T*.28),pw-T*.3,T*.38,C["line-2"],C.muted,2);
+      for(let i=0;i<cols-1;i++)for(let j=0;j<2;j++){const tx=px+T*(i+1),ty=at(T*(1.1+j*.85));dot(tx,ty,T*.19,C.surface,C.muted);[[-1,0],[1,0],[0,-1],[0,1]].forEach(([a,b])=>dot(tx+a*T*.3,ty+b*T*.3,T*.06,C.muted))}break;
+    case "pool":{const top=north?py+T*.25:py+T*.6,h=ph-T*.85;rr(x,px+T*.25,top,pw-T*.5,h,6);x.fillStyle=C["info-soft"];x.fill();x.strokeStyle=C.info;x.lineWidth=2;x.stroke();x.lineWidth=1;x.setLineDash([4,4]);for(let i=1;i<4;i++){const ly=top+h*i/4;x.beginPath();x.moveTo(px+T*.4,ly);x.lineTo(px+pw-T*.4,ly);x.stroke()}x.setLineDash([]);break}
+    case "gym":for(let i=0;i<cols;i++)box(px+T*(i+.5),at(T*.5),T*.4,T*.75,C["line-2"],C.muted,3);box(cx,at(T*1.7),pw-T*.8,T*.14,C.muted,null,2);break;
+    case "spa":box(px+T*.6,at(T*.75),T*.45,T*1.1,C.surface,C.muted,8);box(px+T*1.25,at(T*.75),T*.45,T*1.1,C.surface,C.muted,8);dot(px+pw-T*1.0,at(T*1.2),T*.6,C["info-soft"],C.info);break;
+    case "shop":for(let j=0;j<2;j++)box(cx,at(T*(.35+j*.6)),pw-T*.6,T*.16,C["line-2"],C.muted,1);box(px+pw-T*.6,front,T*.6,T*.25,C["brass-soft"],C.muted,2);break;
+    case "bar":box(cx,at(T*.45),pw-T*.4,T*.38,C["brass-soft"],C.brass,8);for(let i=0;i<cols;i++)dot(px+T*(i+.5),at(T*.95),T*.12,C.surface,C.muted);dot(px+T*.8,at(T*1.9),T*.22,C.surface,C.muted);dot(px+pw-T*.8,at(T*1.9),T*.22,C.surface,C.muted);break;
+    case "conference":box(cx,at(T*1.2),pw-T*1.4,T*.6,C["brass-soft"],C.muted,6);for(let i=1;i<cols-1;i++){dot(px+T*(i+.5),at(T*.68),T*.09,C.muted);dot(px+T*(i+.5),at(T*1.72),T*.09,C.muted)}box(cx,at(T*.08),pw*.5,T*.08,C.muted,null,0);break;
+    case "business":for(let i=0;i<cols;i++){box(px+T*(i+.5),at(T*.35),T*.7,T*.35,C["line-2"],C.muted,2);box(px+T*(i+.5),at(T*.3),T*.32,T*.08,C.info,null,1)}break;
+    case "parking":for(let i=0;i<cols;i++){x.strokeStyle=C.line;x.beginPath();x.moveTo(px+T*i,at(0));x.lineTo(px+T*i,at(T*1.6));x.stroke();if((hsh(o.id+i)%3)!==0)box(px+T*(i+.5),at(T*.8),T*.55,T*1.05,[C["info-soft"],C["bad-soft"],C["line-2"],C["good-soft"]][hsh(o.id+i)%4],C.muted,5)}break;
+    case "kids":box(cx,at(T*1.0),pw-T*.6,T*1.3,C["brass-soft"],null,6);[C.good,C.warn,C.info,C.bad,C.brass].forEach((c,i)=>dot(px+T*(.6+i*.7)%(pw-T*.3)+T*.1,at(T*(.6+(i%2)*.7)),T*.13,c));break;
+    case "laundry":for(let i=0;i<cols;i++){box(px+T*(i+.5),at(T*.38),T*.62,T*.62,C.surface,C.muted,3);dot(px+T*(i+.5),at(T*.38),T*.18,C["info-soft"],C.info)}break;
+    case "storage":for(let i=0;i<3;i++)box(px+T*(.5+(i%2)*.9),at(T*(.35+Math.floor(i/2)*.6)),T*.6,T*.5,C["brass-soft"],C.muted,1);break;
+    case "staff":box(cx,at(T*.35),pw-T*.8,T*.4,C["brass-soft"],C.muted,5);dot(cx,at(T*1.0),T*.22,C.surface,C.muted);break;
+  }
+}
+function drawPlan(ts){
+  const x=PL.ctx,T=PL.T,C=PL.colors,fl=floorOf(PL.floor);if(!fl||!x)return;
+  const W=T*GW,H=T*GH;const font=(w,s)=>`${w} ${s}px "IBM Plex Sans",system-ui,sans-serif`;
+  x.setTransform(PL.dpr,0,0,PL.dpr,0,0);x.clearRect(0,0,W,H);
+  x.fillStyle=C.surface;x.fillRect(0,0,W,H);
+  x.fillStyle=C.line;for(let gy=0;gy<GH;gy++){if(gy===3)continue;for(let gx=1;gx<GW;gx++)x.fillRect(gx*T+T/2-1,gy*T+T/2-1,2,2)}
+  // corridor
+  x.fillStyle=C["surface-2"];x.fillRect(T,3*T,W-T,T);
+  x.fillStyle=C["brass-soft"];x.fillRect(T,3*T+T*.3,W-T,T*.4);
+  x.strokeStyle=C.line;x.lineWidth=1;x.beginPath();x.moveTo(T,3*T);x.lineTo(W,3*T);x.moveTo(T,4*T);x.lineTo(W,4*T);x.stroke();
+  // stairs + lift
+  x.fillStyle=C["line-2"];x.fillRect(0,0,T,H);
+  x.strokeStyle=C.line;for(const base of [0,4*T])for(let i=0;i<9;i++){const yy=base+(i+.5)*(3*T)/9;x.beginPath();x.moveTo(T*.12,yy);x.lineTo(T*.88,yy);x.stroke()}
+  rr(x,T*.08,3*T+T*.08,T*.84,T*.84,3);x.fillStyle=C.surface;x.fill();x.strokeStyle=C.muted;x.stroke();
+  x.fillStyle=C.muted;x.font=font(600,Math.max(7,T*.22));x.textAlign="center";x.fillText("LIFT",T*.5,3*T+T*.6);x.textAlign="left";
+  // rooms and facilities
+  const tasks={};for(const t of G.tasks)if(t.status==="progress")tasks[t.roomId]=t;
+  for(const o of itemsOn(fl.id)){
+    if(o.x==null)continue;const r=rectOf(o),px=r.x*T,py=r.y*T,pw=r.w*T,ph=r.h*T,room=isRoom(o);
+    const st=room?roomStatus(o):null;const fill=room?C[STATUS_FILL[st][0]]:(o.status==="open"?C.bg:C["idle-soft"]);
+    x.fillStyle=fill;x.fillRect(px,py,pw,ph);
+    if(room){x.fillStyle=C[STATUS_FILL[st][1]];x.fillRect(px,o.side==="n"?py:py+ph-T*.12,pw,T*.12)}
+    if(room&&st==="cleaning_required"){x.fillStyle=C.muted;for(let i=0;i<7;i++){const h=hsh(o.id+i);x.fillRect(px+T*.3+(h%97)/97*(pw-T*.6),py+T*.3+((h>>>8)%89)/89*(ph-T*.6),2,2)}}
+    drawFurniture(o,px,py,pw,ph);
+    if(!room&&o.status!=="open"){x.strokeStyle=C.idle;x.globalAlpha=.4;for(let k=-ph;k<pw;k+=8){x.beginPath();x.moveTo(px+k,py+ph);x.lineTo(px+k+ph,py);x.stroke()}x.globalAlpha=1}
+    // walls with a door onto the corridor
+    x.strokeStyle=C.text;x.lineWidth=Math.max(1.5,T*.07);x.strokeRect(px+1,py+1,pw-2,ph-2);
+    const dy=o.side==="n"?py+ph-1:py+1;x.strokeStyle=C["surface-2"];x.lineWidth=Math.max(2,T*.09);x.beginPath();x.moveTo(px+pw/2-T*.32,dy);x.lineTo(px+pw/2+T*.32,dy);x.stroke();
+    // label
+    const fs=Math.max(9,Math.min(14,T*.34));x.fillStyle=C.text;x.font=font(700,fs);
+    const ly=o.side==="n"?py+ph-T*.18:py+fs+T*.1;
+    const lbl=room?String(o.number):FAC_SHORT[o.type];x.fillText(lbl,px+T*.16,ly);
+    if(room&&T>=40){x.font=font(400,fs*.8);x.fillStyle=C.muted;x.fillText(ROOM_TYPES[o.cat].label,px+T*.16+x.measureText(lbl).width+fs*1.6,ly)}
+    if(room&&tasks[o.id]){const t=tasks[o.id];const by=o.side==="n"?py+ph-T*.1:py+T*.04;x.fillStyle=C["line-2"];x.fillRect(px+T*.15,by,pw-T*.3,T*.06);x.fillStyle=C.info;x.fillRect(px+T*.15,by,(pw-T*.3)*t.progress,T*.06)}
+    if(room&&o.issue){x.beginPath();x.arc(px+pw-T*.28,o.side==="n"?py+T*.38:py+ph-T*.38,T*.17,0,7);x.fillStyle=C.bad;x.fill();x.fillStyle="#fff";x.font=font(700,T*.24);x.textAlign="center";x.fillText("!",px+pw-T*.28,(o.side==="n"?py+T*.38:py+ph-T*.38)+T*.09);x.textAlign="left"}
+    if(room&&st==="checkout_due"){x.globalAlpha=.5+.5*Math.sin(ts/260);x.strokeStyle=C.warn;x.lineWidth=3;x.strokeRect(px+2.5,py+2.5,pw-5,ph-5);x.globalAlpha=1}
+    const sel=U.plan.sel;if(sel&&(sel.kind==="room"||sel.kind==="fac")&&sel.id===o.id){x.strokeStyle=C.brass;x.lineWidth=3;x.setLineDash([6,4]);x.strokeRect(px+3,py+3,pw-6,ph-6);x.setLineDash([])}
+  }
+  // ghost for building / moving
+  const tool=PL.dragTool||U.plan.tool;const slot=PL.dragTool?PL.hover:(U.plan.pending||PL.hover);
+  if(tool&&slot&&fl.status==="open"){
+    const [w,h]=planToolFoot(tool),ok=planCheck(tool,slot).ok,gx=slot.x*T,gy=(slot.side==="n"?3-h:4)*T;
+    x.globalAlpha=.35;x.fillStyle=ok?C.good:C.bad;x.fillRect(gx,gy,w*T,h*T);x.globalAlpha=1;
+    x.setLineDash([6,4]);x.strokeStyle=ok?C.good:C.bad;x.lineWidth=2.5;x.strokeRect(gx+1.5,gy+1.5,w*T-3,h*T-3);x.setLineDash([]);
+    x.fillStyle=C.text;x.font=font(700,Math.max(9,T*.32));x.textAlign="center";
+    x.fillText(tool.kind==="room"?ROOM_TYPES[tool.key].label:tool.kind==="fac"?FAC_SHORT[tool.key]:"Move here",gx+w*T/2,gy+h*T/2+T*.1);x.textAlign="left";
+  }
+  // people
+  const rad=Math.max(3.5,T*.16),sel=U.plan.sel;
+  for(const a of AG.values()){
+    const px=a.x*T,py=a.y*T;let fill;
+    if(a.kind==="guest"){const g=G.guests[a.ref];const s=g?g.sat:70;fill=s>=65?C.good:s>=40?C.warn:C.bad;x.beginPath();x.arc(px,py,rad,0,Math.PI*2);x.fillStyle=fill;x.fill();x.lineWidth=1.5;x.strokeStyle=C.surface;x.stroke();
+      if(g&&g.act==="Sleeping"&&!a.path.length){x.fillStyle=C.muted;x.font=font(700,Math.max(8,T*.24));x.fillText("z",px+rad,py-rad)}}
+    else{const e=G.employees.find(y=>y.id===a.ref);const d=e?e.dept:"";fill={Housekeeping:C.info,Kitchen:C.brass,Restaurant:C.brass,Maintenance:C.idle,Security:C.idle,Spa:C.info,Fitness:C.info}[d]||C.text;
+      rr(x,px-rad*.95,py-rad*.95,rad*1.9,rad*1.9,2);x.fillStyle=fill;x.fill();x.lineWidth=1.5;x.strokeStyle=C.surface;x.stroke()}
+    if(sel&&sel.id===a.ref&&(sel.kind===a.kind)){x.beginPath();x.arc(px,py,rad+4,0,Math.PI*2);x.strokeStyle=C.brass;x.lineWidth=2.5;x.stroke()}
+  }
+  if(fl.status!=="open"){
+    x.fillStyle=C.surface;x.globalAlpha=.7;x.fillRect(T,0,W-T,H);x.globalAlpha=1;x.strokeStyle=C.warn;x.lineWidth=2;
+    for(let k=0;k<W+H;k+=18){x.beginPath();x.moveTo(T+k,0);x.lineTo(T+k-H,H);x.stroke()}
+    x.fillStyle=C.surface;rr(x,W/2-T*2.6,H/2-T*.45,T*5.6,T*.9,6);x.fill();x.fillStyle=C.text;x.font=font(700,Math.max(10,T*.32));x.textAlign="center";
+    x.fillText(`Under construction · ready ${clockStr(fl.readyAt).split(" · ")[1]}`,W/2+T*.2,H/2+T*.12);x.textAlign="left";
+  }
+}
+
+/* ---------- canvas lifecycle and input ---------- */
+function planResize(){const c=PL.canvas;if(!c)return;const W=c.parentElement.clientWidth||600;PL.T=Math.max(18,Math.min(64,Math.floor((W-2)/GW)));PL.dpr=window.devicePixelRatio||1;
+  c.style.width=PL.T*GW+"px";c.style.height=PL.T*GH+"px";c.width=Math.round(PL.T*GW*PL.dpr);c.height=Math.round(PL.T*GH*PL.dpr)}
+window.addEventListener("resize",()=>{if(PL.canvas)planResize()});
+function evTile(e){const r=PL.canvas.getBoundingClientRect();return {tx:(e.clientX-r.left)/PL.T,ty:(e.clientY-r.top)/PL.T,inside:e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom}}
+function bindPlanCanvas(c){
+  c.addEventListener("pointerdown",e=>{PL.down={x:e.clientX,y:e.clientY};if(U.plan.tool){try{c.setPointerCapture(e.pointerId)}catch(_){}const p=evTile(e);U.plan.pending=slotAt(p.tx,p.ty,planToolFoot(U.plan.tool)[0]);planDynamic(true)}});
+  c.addEventListener("pointermove",e=>{if(!U.plan.tool)return;const p=evTile(e);const s=slotAt(p.tx,p.ty,planToolFoot(U.plan.tool)[0]);if(PL.down){U.plan.pending=s;planDynamic(true)}else PL.hover=s});
+  c.addEventListener("pointerleave",()=>{PL.hover=null});
+  c.addEventListener("pointerup",e=>{const d=PL.down;PL.down=null;if(U.plan.tool||!d||Math.hypot(e.clientX-d.x,e.clientY-d.y)>10)return;planTap(evTile(e))});
+}
+function planTap(p){
+  let best=null,bd=.5;for(const a of AG.values()){const d=Math.hypot(a.x-p.tx,a.y-p.ty);if(d<bd){bd=d;best=a}}
+  if(best)U.plan.sel={kind:best.kind,id:best.ref};
+  else{const o=regionItem(p.tx,p.ty,PL.floor);U.plan.sel=o?{kind:isRoom(o)?"room":"fac",id:o.id}:null}
+  planDynamic(true);
+}
+document.addEventListener("pointerdown",e=>{const t=e.target.closest&&e.target.closest("[data-tool]");if(!t||t.disabled)return;PL.drag={tool:parseTool(t.dataset.tool),sx:e.clientX,sy:e.clientY,active:false}},true);
+document.addEventListener("pointermove",e=>{const d=PL.drag;if(!d)return;if(!d.active&&Math.hypot(e.clientX-d.sx,e.clientY-d.sy)>12)d.active=true;if(!d.active||!PL.canvas)return;
+  const p=evTile(e);if(p.inside){PL.dragTool=d.tool;PL.hover=slotAt(p.tx,p.ty,planToolFoot(d.tool)[0])}else PL.hover=null});
+document.addEventListener("pointerup",e=>{const d=PL.drag;PL.drag=null;if(!d||!d.active||!PL.canvas){PL.dragTool=null;return}
+  const p=evTile(e);PL.dragTool=null;PL.hover=null;
+  if(p.inside){U.plan.tool=d.tool;U.plan.pending=slotAt(p.tx,p.ty,planToolFoot(d.tool)[0]);U.plan.sel=null;renderMain()}});
+document.addEventListener("pointercancel",()=>{PL.drag=null;PL.dragTool=null});
+/* on phones, decide on the first move whether a touch on a toolbar item is a drag (mostly downward) or a sideways scroll of the toolbar */
+document.addEventListener("touchmove",e=>{const d=PL.drag;if(!d||!e.touches[0])return;const t=e.touches[0],dx=t.clientX-d.sx,dy=t.clientY-d.sy;
+  if(!d.decided){if(Math.hypot(dx,dy)<6)return;d.decided=true;d.isDrag=dy>0&&Math.abs(dy)>=Math.abs(dx)*.5;if(!d.isDrag){PL.drag=null;return}}
+  if(d.isDrag&&e.cancelable)e.preventDefault()},{passive:false,capture:true});
+function planMount(){
+  const c=document.getElementById("plan");if(!c){PL.canvas=null;return}
+  if(c!==PL.canvas){PL.canvas=c;PL.ctx=c.getContext("2d");bindPlanCanvas(c);planResize()}
+  if(PL.floor!==U.plan.floor){PL.floor=U.plan.floor;AG.clear();PL.first=true}
+  PL.dyn="";PL.dynList="";planDynamic(true);
+  if(!PL.raf)PL.raf=requestAnimationFrame(planFrame);
+}
+function planFrame(ts){
+  if(!PL.canvas||!document.body.contains(PL.canvas)||!G){PL.raf=null;PL.canvas=null;return}
+  const dt=Math.min(.1,(ts-(PL.last||ts))/1000);PL.last=ts;
+  if(!PL.colors||ts-PL.colorsAt>1500){PL.colors=planColors();PL.colorsAt=ts}
+  if(PL.first||ts-PL.lastSync>400){syncAgents(PL.first);PL.first=false;PL.lastSync=ts}
+  const sp={0:0,1:1.5,2:2.4,4:3.8}[G.clock.speed]??1.5;
+  if(sp&&!locked)moveAgents(dt*sp,dt);
+  drawPlan(ts);
+  PL.raf=requestAnimationFrame(planFrame);
+}
+
+/* ---------- side panel ---------- */
+function planInfoHTML(){
+  const t=U.plan.tool;
+  if(t){
+    const o=t.kind==="move"?planItem(t.id):null;if(t.kind==="move"&&!o){U.plan.tool=null;return planInfoHTML()}
+    const [w,h]=planToolFoot(t),cost=planToolCost(t),s=U.plan.pending,chk=s?planCheck(t,s):null;
+    const name=t.kind==="room"?ROOM_TYPES[t.key].label+" room":t.kind==="fac"?FAC_TYPES[t.key].label:(o.x==null?"Place ":"Move ")+itemName(o);
+    const extra=t.kind==="room"?` · sleeps ${ROOM_TYPES[t.key].max} · list ${money(ROOM_TYPES[t.key].price)}/night`:t.kind==="fac"?` · ${money(FAC_TYPES[t.key].op)}/day to run · staff: ${FAC_TYPES[t.key].dept}`:"";
+    return `<div class="ch"><h2>${esc(name)}</h2><button class="btn sm" data-act="planDone">${t.kind==="move"?"Cancel":"Done building"}</button></div>
+    <p class="small muted" style="margin:0 0 10px">${w} × ${h} tiles · ${cost?money(cost):"free"}${extra}. Everything opens onto the corridor.</p>
+    ${s?`<div class="row"><span>${s.side==="n"?"North":"South"} side, tiles ${s.x}–${s.x+w-1}</span>${chk.ok?pill("Fits","good"):`<span class="small" style="color:var(--bad)">${esc(chk.why)}</span>`}</div>
+    <div class="row" style="margin-top:10px"><button class="btn pri" data-act="planBuild" ${chk.ok?"":"disabled"}>${t.kind==="move"?(o.x==null?"Place here":"Move here"):"Build here"}${cost?" · "+money(cost):""}</button><button class="btn" data-act="planCancel">Clear spot</button></div>`
+    :`<div class="empty" style="padding:12px 0 4px">Tap or drag on the floor plan to choose a spot.</div>`}`;
+  }
+  const sel=U.plan.sel;
+  const close=`<button class="btn sm" data-act="planClear" aria-label="Close details">×</button>`;
+  if(sel&&sel.kind==="room"){
+    const r=G.rooms.find(x=>x.id===sel.id);
+    if(r){const g=r.guestId&&G.guests[r.guestId];const st=Object.values(G.stays).find(s=>s.roomId===r.id);
+      const arr=G.reservations.find(x=>x.status==="accepted"&&x.roomId===r.id&&x.arrival<=today());
+      const next=G.reservations.filter(x=>x.status==="accepted"&&x.roomId===r.id).sort((a,b)=>a.arrival-b.arrival)[0];
+      const task=G.tasks.find(t=>t.roomId===r.id&&t.status!=="done");
+      const canMove=!r.guestId&&!(task&&task.status==="progress");
+      const canDemo=!r.guestId&&!G.reservations.some(x=>x.roomId===r.id&&(x.status==="accepted"||x.status==="inhouse"))&&!(task&&task.status==="progress");
+      return `<div class="ch"><h2>Room ${r.number} · ${ROOM_TYPES[r.cat].label}</h2>${close}</div>
+      <div class="row" style="margin-bottom:10px">${roomPill(r)}<span class="small muted">${money(r.price)}/night · sleeps ${ROOM_TYPES[r.cat].max}</span></div>
+      <dl class="kv"><dt>Guest</dt><dd>${g?guestLink(g.id)+(st&&st.status==="due"?" · checkout due":` · departs Day ${st?st.departDay:"—"}`):"None"}</dd><dt>Cleanliness</dt><dd style="display:flex;gap:8px;align-items:center">${meter(r.clean)}<span class="small">${Math.round(r.clean)}%</span></dd><dt>Next arrival</dt><dd>${next?`${esc(G.guests[next.guestId]?.name||"Guest")} · Day ${next.arrival}`:"None booked"}</dd>${r.issue?`<dt>Problem</dt><dd style="color:var(--bad)">${esc(r.issue)}</dd>`:""}${task?`<dt>Housekeeping</dt><dd>${esc(task.type)} · ${task.status==="progress"?Math.round(task.progress*100)+"% done":task.status==="inspection"?"awaiting inspection":"waiting for a cleaner"}</dd>`:""}</dl>
+      <div class="row" style="margin-top:12px">
+        ${st&&st.status==="due"?`<button class="btn sm pri" data-act="checkout" data-id="${st.id}">Check out</button>`:""}
+        ${arr&&r.status==="available"&&!r.guestId?`<button class="btn sm pri" data-act="checkin" data-id="${arr.id}">Check in ${esc(G.guests[arr.guestId].name)}</button>`:""}
+        ${task&&task.status==="pending"?`<button class="btn sm pri" data-act="assignTaskModal" data-id="${task.id}">Assign a cleaner</button>`:""}
+        ${task&&task.status==="inspection"?`<button class="btn sm ok" data-act="inspect" data-id="${task.id}">Inspect & release</button>`:""}
+        <button class="btn sm" data-act="go" data-href="#room-${r.id}">Room profile</button>
+        <button class="btn sm" data-act="planMove" data-id="${r.id}" ${canMove?"":"disabled"}>Move · $250</button>
+        <button class="btn sm danger" data-act="planDemolish" data-id="${r.id}" ${canDemo?"":"disabled"}>Demolish</button>
+      </div>${canDemo?"":`<p class="small muted" style="margin:8px 0 0">Moving needs the room empty. Demolishing also needs no bookings on it.</p>`}`}
+  }
+  if(sel&&sel.kind==="fac"){
+    const f=G.facilities.find(x=>x.id===sel.id);
+    if(f){const F=FAC_TYPES[f.type];const inside=Object.values(G.stays).filter(s=>G.guests[s.guestId]?.loc===F.label).length;
+      return `<div class="ch"><h2>${F.label}</h2>${close}</div>
+      <div class="row" style="margin-bottom:10px">${pill(f.status==="open"?"Open":"Closed",f.status==="open"?"good":"idle")}<span class="small muted">${FFOOT[f.type][0]} × ${FFOOT[f.type][1]} tiles · ${money(F.op)}/day</span></div>
+      <dl class="kv"><dt>Guests here now</dt><dd>${inside}</dd><dt>Visits</dt><dd>${f.uses}</dd><dt>Staff</dt><dd>${F.dept}</dd><dt>Brings</dt><dd>${F.rev}</dd></dl>
+      <div class="row" style="margin-top:12px">${f.type==="restaurant"?`<a class="btn sm" href="#restaurant">Restaurant settings</a>`:""}${F.core?"":`<button class="btn sm" data-act="facToggle" data-id="${f.id}">${f.status==="open"?"Close":"Reopen"}</button>`}
+      <button class="btn sm" data-act="planMove" data-id="${f.id}">Move · $250</button>${F.core?"":`<button class="btn sm danger" data-act="planDemolish" data-id="${f.id}">Demolish</button>`}</div>`}
+  }
+  if(sel&&sel.kind==="guest"){
+    const g=G.guests[sel.id];
+    if(g){const s=G.stays[g.stayId];
+      return `<div class="ch"><h2>${esc(g.name)}</h2>${close}</div>
+      <div class="row" style="margin-bottom:10px"><span class="chip">${PERS[g.pers].label}</span><span class="small muted mono">${g.id}</span></div>
+      <dl class="kv"><dt>Doing</dt><dd>${esc(g.act)}</dd><dt>Where</dt><dd>${esc(g.loc)}</dd><dt>Satisfaction</dt><dd style="display:flex;gap:8px;align-items:center">${meter(g.sat)}<span class="small">${Math.round(g.sat)} · ${satWord(g.sat)}</span></dd>${s?`<dt>Room</dt><dd>${roomLink(s.roomId)} · departs Day ${s.departDay}</dd>`:""}</dl>
+      <div class="row" style="margin-top:12px"><button class="btn sm" data-act="go" data-href="#guest-${g.id}">Guest profile</button>${s&&s.status==="due"?`<button class="btn sm pri" data-act="checkout" data-id="${s.id}">Check out</button>`:""}</div>`}
+  }
+  if(sel&&sel.kind==="staff"){
+    const e=G.employees.find(x=>x.id===sel.id);
+    if(e){let job="Free";if(e.assign){if(e.assign.kind==="task"){const t=G.tasks.find(x=>x.id===e.assign.id);job=t?`${t.type}, room ${G.rooms.find(r=>r.id===t.roomId)?.number}`:"Task"}else{const q=G.requests.find(x=>x.id===e.assign.id);job=q?`${REQ_TYPES[q.type].label}, room ${G.rooms.find(r=>r.id===q.roomId)?.number}`:"Request"}}
+      return `<div class="ch"><h2>${esc(e.name)}</h2>${close}</div>
+      <dl class="kv"><dt>Position</dt><dd>${e.pos} · ${e.dept}</dd><dt>Shift</dt><dd>${e.shift} ${h12(SHIFTS[e.shift][0])}–${h12(SHIFTS[e.shift][1])}</dd><dt>Working on</dt><dd>${esc(job)}</dd><dt>Skill</dt><dd>${e.skill}</dd></dl>
+      <div class="row" style="margin-top:12px"><button class="btn sm" data-act="empModal" data-id="${e.id}">Employee details</button></div>`}
+  }
+  U.plan.sel=null;
+  const fl=floorOf(U.plan.floor);const rs=G.rooms.filter(r=>r.floorId===fl.id);let gN=0,sN=0;for(const a of AG.values()){if(a.exiting)continue;a.kind==="guest"?gN++:sN++}
+  return `<div class="ch"><h2>${esc(fl.name)}</h2></div>
+  <dl class="kv"><dt>Guest rooms</dt><dd>${rs.length} · ${rs.filter(r=>r.guestId).length} occupied · ${rs.filter(r=>["cleaning_required","cleaning","inspection"].includes(r.status)).length} being turned over</dd><dt>On this floor now</dt><dd>${gN} guest${gN===1?"":"s"} · ${sN} staff</dd><dt>Corridor space</dt><dd>${floorUsed(fl.id)} of ${FRONT} tiles used</dd></dl>
+  <p class="small muted" style="margin:10px 0 0">Tap a room, facility, guest or staff member for details and actions.</p>`;
+}
+function planListHTML(){
+  const fid=U.plan.floor;const rs=G.rooms.filter(r=>r.floorId===fid),fs=G.facilities.filter(f=>f.floorId===fid);const un=rs.concat(fs).filter(o=>o.x==null);
+  return `${un.length?`<div class="card" style="grid-column:1/-1"><h2>Needs a spot</h2><p class="small muted" style="margin:4px 0 10px">These didn't fit on the plan automatically. They still work; place them for free.</p><div class="row">${un.map(o=>`<button class="btn sm pri" data-act="planMove" data-id="${o.id}">Place ${esc(itemName(o))}</button>`).join("")}</div></div>`:""}
+  <div class="card"><div class="ch"><h2>Guest rooms</h2><span class="small muted">${rs.length}</span></div>${rs.length?`<div class="tiles">${rs.map(r=>{const s=STATUS[roomStatus(r)];return `<button type="button" class="tile ${s[1]}" data-act="planSel" data-kind="room" data-id="${r.id}"><b>${r.number}</b><span class="small">${ROOM_TYPES[r.cat].label} · ${money(r.price)}</span><span class="small muted">${s[0]}</span>${r.guestId?`<span class="small">${esc(G.guests[r.guestId].name)}</span>`:""}</button>`}).join("")}</div>`:`<div class="empty">No guest rooms on this floor yet. Drag one from the toolbar.</div>`}</div>
+  <div class="card"><div class="ch"><h2>Facilities</h2></div>${fs.length?`<div class="tiles">${fs.map(x=>`<button type="button" class="fac" data-act="planSel" data-kind="fac" data-id="${x.id}"><b>${FAC_TYPES[x.type].label}</b><span class="small muted">${FFOOT[x.type][0]} × ${FFOOT[x.type][1]} tiles · ${money(FAC_TYPES[x.type].op)}/day</span>${pill(x.status==="open"?"Open":"Closed",x.status==="open"?"good":"idle")}</button>`).join("")}</div>`:`<div class="empty">No facilities on this floor.</div>`}</div>`;
+}
+function planDynamic(force){
+  const info=document.getElementById("plan-info"),list=document.getElementById("plan-list");if(!info||!G)return;
+  if(!force&&(touching||Date.now()-lastTouch<700))return;
+  const a=planInfoHTML();if(a!==PL.dyn){info.innerHTML=a;PL.dyn=a}
+  const b=planListHTML();if(b!==PL.dynList){list.innerHTML=b;PL.dynList=b}
+}
+
+/* ---------- plan view ---------- */
+VIEWS.floor=()=>{
+  const f=G.floors.find(x=>x.id===param);if(!f)return `${phead("Floor not found")}<a href="#floors">Back to floors</a>`;
+  if(U.plan.floor!==f.id){U.plan.floor=f.id;U.plan.pending=null;if(U.plan.tool&&U.plan.tool.kind==="move"&&planItem(U.plan.tool.id)?.floorId!==f.id)U.plan.tool=null;
+    if(U.plan.sel&&(U.plan.sel.kind==="room"||U.plan.sel.kind==="fac")&&planItem(U.plan.sel.id)?.floorId!==f.id)U.plan.sel=null}
+  const rs=G.rooms.filter(r=>r.floorId===f.id),fs=G.facilities.filter(x=>x.floorId===f.id),open=f.status==="open";
+  const i=G.floors.indexOf(f),prev=G.floors[i-1],next=G.floors[i+1],n=G.floors.length+1,cost=floorCost(n),tool=U.plan.tool;
+  const chip=(kind,key,label,c,fp,locked)=>{const on=tool&&tool.kind===kind&&tool.key===key;const dis=locked||!canAfford(c);
+    return `<button type="button" class="tool ${on?"on":""}" data-act="tool" data-tool="${kind}:${key}" ${dis?"disabled":""} aria-pressed="${!!on}"><span class="fp" style="grid-template-columns:repeat(${fp[0]},5px)">${"<i></i>".repeat(fp[0]*fp[1])}</span><b>${label}</b><span>${locked?"Locked":money(c)}</span></button>`};
+  const facKeys=Object.keys(FAC_TYPES).filter(k=>!FAC_TYPES[k].core);
+  const toolbar=`<div class="ptools" role="toolbar" aria-label="Build on this floor"><span class="tgl">Rooms</span>${RT_KEYS.map(k=>chip("room",k,ROOM_TYPES[k].label,ROOM_TYPES[k].cost,FOOT[k],!G.unlocks.rooms.includes(k))).join("")}<span class="tgl">Facilities</span>${facKeys.map(k=>chip("fac",k,FAC_SHORT[k],FAC_TYPES[k].cost,FFOOT[k],!G.unlocks.facs.includes(k))).join("")}</div>`;
+  const nav=(o,lbl,arrow)=>o?`<a class="btn sm" href="#floor-${o.id}" aria-label="${lbl}">${arrow}</a>`:`<span class="btn sm" aria-hidden="true" style="opacity:.35">${arrow}</span>`;
+  return `<div class="crumb"><a href="#floors">Floors</a> / ${esc(f.name)}</div>
+  ${phead(`${esc(f.name)}`,`${rs.length} rooms · ${fs.length} facilities · ${floorUsed(f.id)} of ${FRONT} corridor tiles used`,`<button class="btn" data-act="buyFloor" ${canAfford(cost)?"":"disabled"}>Build floor ${n} · ${money(cost)}</button>`)}
+  <div class="fchips">${nav(prev,"Floor below","◀")}${G.floors.map(x=>`<a class="fchip ${x.id===f.id?"on":""}" href="#floor-${x.id}" aria-label="${esc(x.name)}">${x.number===1?"G":x.number}${x.status!=="open"?" ⚒":""}</a>`).join("")}${nav(next,"Floor above","▶")}</div>
+  <div class="card ${tool?"building":""}">
+    ${open?toolbar+`<p class="small muted" style="margin:0 0 8px">Drag a room or facility onto the floor, or tap it and then tap the floor.</p>`:`<p class="small muted" style="margin:0 0 8px">Under construction until ${clockStr(f.readyAt)}. You can build here once it opens.</p>`}
+    <div class="plan-wrap"><canvas id="plan" role="img" aria-label="Top-down floor plan of ${esc(f.name)}. Use the lists below for the same rooms and facilities."></canvas></div>
+    <div class="legend"><span><i class="c" style="background:var(--good)"></i>Happy guest</span><span><i class="c" style="background:var(--warn)"></i>Unhappy</span><span><i class="c" style="background:var(--bad)"></i>Angry</span><span><i style="background:var(--info)"></i>Housekeeping / spa / fitness</span><span><i style="background:var(--brass)"></i>Kitchen / restaurant</span><span><i style="background:var(--text)"></i>Front desk</span><span><i style="background:var(--idle)"></i>Maintenance / security</span></div>
+  </div>
+  <div class="card" id="plan-info"></div>
+  <div class="grid g2" id="plan-list"></div>`;
+};
+
+/* ---------- plan actions ---------- */
+Object.assign(A,{
+  tool(d){const t=parseTool(d.tool);const same=U.plan.tool&&U.plan.tool.kind===t.kind&&U.plan.tool.key===t.key;U.plan.tool=same?null:t;U.plan.pending=null;U.plan.sel=null;renderMain()},
+  planDone(){U.plan.tool=null;U.plan.pending=null;renderMain()},
+  planCancel(){U.plan.pending=null;planDynamic(true)},
+  planClear(){U.plan.sel=null;planDynamic(true)},
+  planSel(d){U.plan.sel={kind:d.kind,id:d.id};if(U.plan.tool){U.plan.tool=null;U.plan.pending=null;renderMain()}else planDynamic(true);const el=document.getElementById("plan");if(el)el.scrollIntoView({block:"nearest",behavior:"smooth"})},
+  planMove(d){const o=planItem(d.id);if(!o)return;if(o.floorId!==U.plan.floor){U.plan.floor=o.floorId;location.hash="floor-"+o.floorId}U.plan.tool={kind:"move",id:d.id};U.plan.pending=null;U.plan.sel=null;renderMain()},
+  planBuild(){
+    const t=U.plan.tool,s=U.plan.pending;if(!t||!s)return;const chk=planCheck(t,s);if(!chk.ok)return toast(chk.why,"bad");
+    if(t.kind==="room"){const r=addRoom(U.plan.floor,t.key,false,s);U.plan.sel={kind:"room",id:r.id};toast(`Room ${r.number} (${ROOM_TYPES[t.key].label}) is built and ready to sell.`,"good")}
+    else if(t.kind==="fac"){const f=addFacility(t.key,U.plan.floor,false,s);U.plan.sel={kind:"fac",id:f.id};U.plan.tool=null;toast(`${FAC_TYPES[t.key].label} is open.`,"good")}
+    else{const o=planItem(t.id);const cost=planToolCost(t);if(cost)addTx("expense","construction",cost,`Moved ${itemName(o)}`);o.side=s.side;o.x=s.x;U.plan.tool=null;U.plan.sel={kind:isRoom(o)?"room":"fac",id:o.id};AG.forEach(a=>{a.key=null});toast(`${itemName(o)[0].toUpperCase()+itemName(o).slice(1)} moved.`,"good")}
+    U.plan.pending=null;renderAll();
+  },
+  planDemolish(d){openModal(()=>{const o=planItem(d.id);if(!o)return null;const cost=isRoom(o)?ROOM_TYPES[o.cat].cost:FAC_TYPES[o.type].cost;const back=Math.round(cost*.4);
+    return {title:`Demolish ${esc(itemName(o))}?`,body:`<p style="margin:0">This removes it from the floor plan for good. You get ${money(back)} back (40% of the build cost).${o.type==="storage"?" The restaurant pantry shrinks by 300 portions.":""}</p>`,foot:`<button class="btn" data-act="closeModal">Keep it</button><button class="btn danger" data-act="doDemolish" data-id="${o.id}">Demolish · +${money(back)}</button>`}})},
+  doDemolish(d){
+    const o=planItem(d.id);if(!o)return closeModal();
+    if(isRoom(o)){
+      if(o.guestId||G.reservations.some(x=>x.roomId===o.id&&(x.status==="accepted"||x.status==="inhouse")))return closeModal(),toast("Empty the room and clear its bookings first.","bad");
+      G.tasks.filter(t=>t.roomId===o.id).forEach(t=>{const e=G.employees.find(x=>x.id===t.empId);if(e&&e.assign&&e.assign.id===t.id)e.assign=null});
+      G.tasks=G.tasks.filter(t=>t.roomId!==o.id);G.rooms=G.rooms.filter(r=>r!==o);
+      addTx("revenue","sale",Math.round(ROOM_TYPES[o.cat].cost*.4),`Demolished room ${o.number}`);
+    }else{
+      if(FAC_TYPES[o.type].core)return closeModal();
+      G.facilities=G.facilities.filter(f=>f!==o);if(o.type==="storage"){G.restaurant.cap=Math.max(400,G.restaurant.cap-300);G.restaurant.stock=Math.min(G.restaurant.stock,G.restaurant.cap)}
+      addTx("revenue","sale",Math.round(FAC_TYPES[o.type].cost*.4),`Demolished ${FAC_TYPES[o.type].label}`);
+    }
+    U.plan.sel=null;closeModal();toast(`${itemName(o)[0].toUpperCase()+itemName(o).slice(1)} demolished.`);renderAll();
+  },
+  showOnPlan(d){const o=planItem(d.id);if(!o)return;U.plan.floor=o.floorId;U.plan.sel={kind:isRoom(o)?"room":"fac",id:o.id};U.plan.tool=null;const h="floor-"+o.floorId;if(location.hash.slice(1)===h)renderAll(true);else location.hash=h},
+  buildFacModal(d){openModal(()=>{const F=FAC_TYPES[d.v],[w,h]=FFOOT[d.v];
+    return {title:`Build ${F.label}`,body:`<p class="small muted" style="margin:0">${w} × ${h} tiles · ${money(F.cost)}. Choose a floor, then pick the exact spot on its plan.</p>${G.floors.map(f=>{const ok=f.status==="open"&&!!findSlot(f.id,w);return `<div class="opt"><div><b>${esc(f.name)}</b><div class="small muted">${f.status!=="open"?"Under construction":ok?`${FRONT-floorUsed(f.id)} corridor tiles free`:"No gap wide enough"}</div></div><button class="btn sm pri" data-act="planPlace" data-id="${f.id}" data-v="${d.v}" ${ok&&canAfford(F.cost)?"":"disabled"}>Place on this floor</button></div>`}).join("")}`}})},
+  planPlace(d){closeModal();U.plan.floor=d.id;U.plan.tool={kind:"fac",key:d.v};U.plan.pending=null;U.plan.sel=null;const h="floor-"+d.id;if(location.hash.slice(1)===h)renderAll(true);else location.hash=h}
+});
+
 /* ============================ LOOP ============================ */
 let loopId=null,acc=0,awayPaused=false,locked=false,lastLocal=0;
 function startLoop(){
@@ -1470,6 +1882,7 @@ function startLoop(){
       const ae=document.activeElement;
       if(!modalFn&&!touching&&Date.now()-lastTouch>1500&&!(ae&&ae.tagName==="SELECT")&&!(ae&&ae.type==="number"))renderMain();
       if(U.notesOpen)renderNotes();
+      if(view==="floor")planDynamic();
     }
     const now=Date.now();
     if(now-lastLocal>5000){lastLocal=now;saveLocal()}
@@ -1488,7 +1901,7 @@ try{bc=new BroadcastChannel("hotel-empire");bc.onmessage=ev=>{const m=ev.data||{
 }}catch(e){}
 function showBlocker(msg){locked=true;$("#blocker").innerHTML=`<div class="blocker"><div><h1 style="color:#fff">Paused here</h1><p style="color:var(--ink-text);max-width:420px">${esc(msg)} Only one tab runs the simulation at a time, so the hotel never advances twice.</p><button class="btn pri" data-act="takeover">Run the game in this tab</button></div></div>`}
 A.takeover=async()=>{try{bc&&bc.postMessage({t:"takeover",id:TAB_ID})}catch(e){}$("#blocker").innerHTML="";locked=false;await new Promise(r=>setTimeout(r,400));
-  const local=loadLocal();if(local)G=local;if(G){renderAll(true);startLoop()}else boot()};
+  const local=loadLocal();if(local)G=local;if(G){migratePlan();renderAll(true);startLoop()}else boot()};
 
 /* ============================ BOOT ============================ */
 async function boot(){
@@ -1498,7 +1911,7 @@ async function boot(){
   const cloud=await Promise.race([connectCloud(),new Promise(r=>setTimeout(()=>r(null),4000))]);
   if(locked)return;
   let s=null;if(cloud&&local)s=(cloud.savedAt||0)>=(local.savedAt||0)?cloud:local;else s=cloud||local;
-  if(s&&s.clock&&s.rooms){G=s;$("#root").innerHTML="";route();startLoop();toast(`Welcome back to ${G.name}. Resuming at ${clockStr(G.clock.m)}.`,"good")}
+  if(s&&s.clock&&s.rooms){G=s;migratePlan();$("#root").innerHTML="";route();startLoop();toast(`Welcome back to ${G.name}. Resuming at ${clockStr(G.clock.m)}.`,"good")}
   else showSetup();
   if(!dbDoc)connectCloud().then(c=>{if(dbDoc&&G)saveCloud()});
 }

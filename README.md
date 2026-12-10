@@ -8,6 +8,7 @@ Open `index.html` in any modern browser. It is a single self-contained file with
 
 ## What's in this prototype
 
+- **Floor plan (2D, top-down):** each floor is a 12 × 7 tile grid with a corridor and a lift. Drag a room or facility from the toolbar onto the floor (or tap it, then tap the floor), then confirm to build. Rooms are coloured by status. Guests (circles, coloured by mood) and staff (squares, coloured by department) walk between rooms, the restaurant and other facilities as the simulation runs. Tap anything for details and actions: check in, check out, assign a cleaner, inspect, move ($250) or demolish (40% refund).
 - **Setup:** hotel name, Sandbox or Career mode, starting budget and starting rating. Every hotel starts with 2 floors, 3 guest rooms, a reception, a restaurant and 9 staff.
 - **Game clock:** 1 real second = 1 game minute at 1×. Pause, 1×, 2× and 4× speeds. The clock pauses when the tab is hidden.
 - **Reservations:** requests are generated automatically. The player accepts, declines or offers another room. Overlapping bookings are blocked, and confirmed guests who never arrive become no-shows.
