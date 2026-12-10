@@ -203,7 +203,7 @@ td.r,th.r{text-align:right}
 .toast.bad{border-left-color:var(--bad)} .toast.good{border-left-color:var(--good)}
 .check{display:flex;gap:8px;align-items:flex-start;padding:6px 0}
 .check .ic{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;flex:none}
-.check .ic.y{background:var(--good-soft);color:var(--good)} .check .ic.n{background:var(--bad-soft);color:var(--bad)}
+.check .ic.y{background:var(--good-soft);color:var(--good)} .check .ic.n{background:var(--bad-soft);color:var(--bad)} .check .ic.o{box-shadow:inset 0 0 0 1.5px var(--line)}
 .opt{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid var(--line);border-radius:9px;padding:10px 12px}
 .opt.best{border-color:var(--brass);background:var(--brass-soft)}
 .bill td{padding:6px 4px}
@@ -290,8 +290,8 @@ const ROOM_TYPES={
 };
 const RT_KEYS=Object.keys(ROOM_TYPES);
 const FAC_TYPES={
-  reception:{label:"Reception",cost:0,op:0,space:4,dept:"Reception",rev:"—",core:true},
-  restaurant:{label:"Restaurant",cost:0,op:90,space:8,dept:"Kitchen",rev:"Meals",core:true},
+  reception:{label:"Reception",cost:8000,op:0,space:4,dept:"Reception",rev:"—",core:true},
+  restaurant:{label:"Restaurant",cost:20000,op:90,space:8,dept:"Kitchen",rev:"Meals",core:true},
   gym:{label:"Gym",cost:18000,op:60,space:4,dept:"Fitness",rev:"Day passes"},
   pool:{label:"Swimming pool",cost:45000,op:150,space:8,dept:"Fitness",rev:"Guest satisfaction"},
   spa:{label:"Spa",cost:38000,op:120,space:6,dept:"Spa",rev:"Treatments"},
@@ -417,10 +417,15 @@ function newGame(o){
     prices:{spa:95,gym:12,event:45,parking:18,kids:25,business:15},
     campaigns:{},
     settings:{autoHK:false,autoReq:false,autoRestock:true,stayover:true},
-    unlocks:o.mode==="career"?{rooms:["single","double","queen","king"],facs:["gym","pool","shop","business","parking","kids","laundry","storage","staff"]}:{rooms:RT_KEYS.slice(),facs:Object.keys(FAC_TYPES).filter(k=>!FAC_TYPES[k].core)},
+    unlocks:o.mode==="career"?{rooms:["single","double","queen","king"],facs:["reception","restaurant","gym","pool","shop","business","parking","kids","laundry","storage","staff"]}:{rooms:RT_KEYS.slice(),facs:Object.keys(FAC_TYPES)},
     objectives:{},achievements:{},
     savedAt:0
   };
+  if(o.scratch){
+    G.scratch=true;const f1=addFloor(true);seedSite();refreshCandidates();
+    note("info",`Your land is empty. Open the Hotel Map to lay floor, add an entrance door, then zone a reception, a restaurant and your first guest rooms.`,"plan");
+    G.tx=[];return G;
+  }
   const f1=addFloor(true),f2=addFloor(true);
   seedSite();
   addFacility("reception",f1.id,true,{x:18,y:28,w:8,h:6});addFacility("restaurant",f1.id,true,{x:30,y:28,w:10,h:6});
@@ -737,7 +742,7 @@ function reqTick(){
 /* ============================ ACTIVITIES ============================ */
 function hasFac(t){return G.facilities.some(f=>f.type===t&&f.status==="open"&&usable(f))}
 function facOf(t){return G.facilities.find(f=>f.type===t&&f.status==="open")}
-function servingNow(){const h=hourOf(G.clock.m);for(const k in G.restaurant.services){const s=G.restaurant.services[k];if(s.on&&h>=s.open&&h<s.close)return k}return null}
+function servingNow(){if(!hasFac("restaurant"))return null;const h=hourOf(G.clock.m);for(const k in G.restaurant.services){const s=G.restaurant.services[k];if(s.on&&h>=s.open&&h<s.close)return k}return null}
 function restStaffed(){const h=hourOf(G.clock.m);return G.employees.some(e=>e.dept==="Kitchen"&&onDuty(e,h))&&G.employees.some(e=>e.dept==="Restaurant"&&onDuty(e,h))}
 function menuAvg(svc){const items=G.restaurant.menu.filter(m=>m.on&&m.svc===svc);if(!items.length)return 0;return items.reduce((s,m)=>s+m.price,0)/items.length}
 function priceRatio(){const items=G.restaurant.menu.filter(m=>m.on);if(!items.length)return 1;return items.reduce((s,m)=>s+m.price/m.base,0)/items.length}
@@ -795,8 +800,8 @@ function stepMinute(){
   if(mi%15===0)activitiesTick([6,9,12,14,18,22,23].includes(h)&&mi===0);
   const pendN=G.reservations.filter(r=>r.status==="pending").length;
   const rate=(0.004+0.0016*G.rooms.length)*demandMult();
-  if(pendN<25&&rnd()<rate)genReservation();
-  if(h>=8&&h<23&&G.walkins.length<4&&rnd()<0.0018*demandMult()*(1+G.rooms.length/10))genWalkin();
+  if(pendN<25&&rnd()<rate&&G.rooms.some(usable))genReservation();
+  if(h>=8&&h<23&&G.walkins.length<4&&G.rooms.some(usable)&&rnd()<0.0018*demandMult()*(1+G.rooms.length/10))genWalkin();
   for(const r of G.reservations)if(r.status==="pending"&&m-r.created>360)declineRes(r.id,"expired");
   for(const w of G.walkins.slice())if(m-w.arrived>75){G.walkins=G.walkins.filter(x=>x!==w);const g=G.guests[w.guestId];if(g){note("warn",`${g.name} gave up waiting at reception and left.`,"reception");purgeGuest(g.id)}}
   if(mi===0){
@@ -813,7 +818,7 @@ function stepMinute(){
   dirty=true;
 }
 function outsideDiners(svc){
-  const s=G.restaurant.services[svc];if(!s.on)return;
+  const s=G.restaurant.services[svc];if(!s.on||!hasFac("restaurant"))return;
   const staffed=G.employees.some(e=>e.dept==="Kitchen"&&onDuty(e,s.open))&&G.employees.some(e=>e.dept==="Restaurant"&&onDuty(e,s.open));
   if(!staffed){note("warn",`Restaurant ${svc} service had no kitchen or floor staff on shift.`,"restaurant");return}
   const avg=menuAvg(svc);if(!avg)return;
@@ -1429,7 +1434,8 @@ const A={
   newHotelModal(){openModal(()=>({title:"Start a new hotel?",body:`<p style="margin:0">This permanently replaces <b>${esc(G.name)}</b> and all of its history.</p>`,foot:`<button class="btn" data-act="closeModal">Keep playing</button><button class="btn danger" data-act="newHotel">Replace hotel</button>`}))},
   newHotel(){closeModal();G=null;try{localStorage.removeItem(LS_KEY)}catch(e){}if(dbDoc)dbDoc.delete().catch(()=>{});showSetup()},
   setupMode(d){setupState.mode=d.v;renderSetup()},
-  createHotel(){const name=$("#s-name").value.trim()||"The Grand Meridian";newGame({name:name.slice(0,40),mode:setupState.mode,budget:+$("#s-budget").value,rating:+$("#s-rating").value});$("#root").innerHTML="";location.hash="dashboard";saveNow();route();startLoop()}
+  setupStart(d){setupState.start=d.v;const n=$("#s-name").value;renderSetup();$("#s-name").value=n},
+  createHotel(){const name=$("#s-name").value.trim()||"The Grand Meridian";newGame({name:name.slice(0,40),mode:setupState.mode,budget:+$("#s-budget").value,rating:+$("#s-rating").value,scratch:setupState.start==="scratch"});$("#root").innerHTML="";location.hash=G.scratch?"plan":"dashboard";saveNow();route();startLoop()}
 };
 const CH={
   filter(el){const s=U[el.dataset.key];s[el.dataset.f]=el.value;if("page"in s)s.page=1;renderMain()},
@@ -1461,7 +1467,7 @@ function renderNotes(){
 }
 
 /* ============================ SETUP ============================ */
-const setupState={mode:"sandbox"};
+const setupState={mode:"sandbox",start:"ready"};
 function showSetup(){$("#root").innerHTML="";renderSetup()}
 function renderSetup(){
   const sb=setupState.mode==="sandbox";
@@ -1470,7 +1476,7 @@ function renderSetup(){
   <div><div class="small muted" style="font-weight:500;margin-bottom:4px">Game mode</div><div class="seg"><button type="button" class="${sb?"on":""}" data-act="setupMode" data-v="sandbox"><b>Sandbox</b><span>Pick your budget, build anything, no objectives.</span></button><button type="button" class="${!sb?"on":""}" data-act="setupMode" data-v="career"><b>Career</b><span>Objectives, rewards and unlocks. Floors are never level-locked.</span></button></div></div>
   <div class="grid g2"><label class="f">Starting budget<select id="s-budget">${(sb?[[50000,"$50,000 · Tight"],[100000,"$100,000 · Standard"],[250000,"$250,000 · Comfortable"],[1000000,"$1,000,000 · Tycoon"]]:[[100000,"$100,000 · Career standard"],[60000,"$60,000 · Hard"]]).map(([v,l],i)=>`<option value="${v}" ${i===(sb?1:0)?"selected":""}>${l}</option>`).join("")}</select></label>
   <label class="f">Starting rating<select id="s-rating">${[[2,"2★ · Unknown"],[3,"3★ · Respectable"],[4,"4★ · Well regarded"],[5,"5★ · Celebrated"]].map(([v,l])=>`<option value="${v}" ${v===3?"selected":""}>${l}</option>`).join("")}</select></label></div>
-  <p class="small muted" style="margin:0">You start with two floors, three guest rooms, a reception, a restaurant and nine staff.</p>
+  <div><div class="small muted" style="font-weight:500;margin-bottom:4px">Starting point</div><div class="seg"><button type="button" class="${setupState.start==="ready"?"on":""}" data-act="setupStart" data-v="ready"><b>Ready-made hotel</b><span>Two floors, three guest rooms, a reception, a restaurant and nine staff.</span></button><button type="button" class="${setupState.start==="scratch"?"on":""}" data-act="setupStart" data-v="scratch"><b>Empty lot</b><span>Bare land and a road. Build everything and hire everyone yourself.</span></button></div></div>
   <button class="btn pri" type="submit" style="padding:10px">Open the hotel</button></form></div>`;
 }
 
@@ -1600,14 +1606,18 @@ function fixDoors(f){
   f.doors=(f.doors||[]).filter(k=>{const [ax,ay,bx,by]=edgeTiles(k);const ta=tileAt(f,ax,ay),tb=tileAt(f,bx,by);if(ta===0&&tb===0)return false;const z=(x,y,t)=>t===0?-1:L.grid[tIdx(x,y)];const za=z(ax,ay,ta),zb=z(bx,by,tb);return za!==zb&&!(za>0&&zb>0)&&!L.lift[tIdx(ax,ay)]&&!L.lift[tIdx(bx,by)]});
   siteChanged();for(const o of lay().f[f.id].items)autoDoor(f,o);
 }
-function autoDoor(f,o){
-  const r=o.rect;if(!r||tileAt(f,r.x,r.y)===0||goodDoors(f,o).length)return;
-  const L=lay().f[f.id],c={n:[],s:[],w:[],e:[]};
-  const push=(x,y,nx,ny,side)=>{const t=tileAt(f,nx,ny),i=tIdx(nx,ny);if(t===0||L.grid[i]||L.lift[i])return;c[side].push(edgeKey(x,y,nx,ny))};
+function doorCandidates(f,o){
+  const r=o.rect,LCx=lay(),L=LCx.f[f.id],S=LCx.seen[f.id],c={n:[],s:[],w:[],e:[]};
+  const push=(x,y,nx,ny,side)=>{const t=tileAt(f,nx,ny),i=tIdx(nx,ny);if(t===0||L.grid[i]||L.lift[i])return;c[side].push({k:edgeKey(x,y,nx,ny),reach:!!S[i]})};
   for(let x=r.x;x<r.x+r.w;x++){push(x,r.y,x,r.y-1,"n");push(x,r.y+r.h-1,x,r.y+r.h,"s")}
   for(let y=r.y;y<r.y+r.h;y++){push(r.x,y,r.x-1,y,"w");push(r.x+r.w-1,y,r.x+r.w,y,"e")}
-  const best=Object.values(c).sort((a,b)=>b.length-a.length)[0];if(!best.length)return;
-  (f.doors=f.doors||[]).push(best[Math.floor(best.length/2)]);siteChanged();
+  return c;
+}
+function pickDoor(c,needReach){const sides=Object.values(c).map(l=>needReach?l.filter(d=>d.reach):l).filter(l=>l.length).sort((a,b)=>(b.some(d=>d.reach)-a.some(d=>d.reach))||b.length-a.length);if(!sides.length)return null;const l=sides[0];return l[Math.floor(l.length/2)].k}
+function autoDoor(f,o){
+  const r=o.rect;if(!r||tileAt(f,r.x,r.y)===0)return;
+  if(goodDoors(f,o).length){if(lay().reach[o.id])return;const k=pickDoor(doorCandidates(f,o),true);if(k&&!(f.doors||[]).includes(k)){(f.doors=f.doors||[]).push(k);siteChanged()}return}
+  const k=pickDoor(doorCandidates(f,o),false);if(!k)return;(f.doors=f.doors||[]).push(k);siteChanged();
 }
 function doorCheck(f,k){
   const [ax,ay,bx,by]=edgeTiles(k);if(bx>=SW||by>=SH)return {ok:false,why:"That's the edge of your land."};
@@ -1660,6 +1670,7 @@ function findSpot(f,w,h){const L=lay().f[f.id];for(let y=0;y+h<=ROAD;y++)for(let
 function seedSite(){
   G.site={w:SW,h:SH,ver:1};
   G.floors.forEach(f=>{f.tiles="0".repeat(SW*SH);f.doors=[];f.lifts=[];f.jobs=[];f.status="open"});
+  if(G.scratch){siteChanged();return}
   const [f1,f2]=G.floors;
   setRect(f1,{x:16,y:20,w:24,h:14},1);setRect(f2,{x:16,y:20,w:24,h:8},1);
   f1.doors.push("27,33,S","28,33,S");
@@ -1669,6 +1680,7 @@ function seedSite(){
 const OLD_FOOT={single:[2,2],double:[2,3],queen:[2,3],king:[3,3],deluxe:[3,3],executive:[4,3],family:[4,3],penthouse:[6,3],reception:[4,2],restaurant:[5,3],gym:[3,3],pool:[5,3],spa:[4,3],shop:[3,2],bar:[4,3],conference:[5,3],business:[3,2],parking:[6,3],kids:[4,3],laundry:[3,2],storage:[2,2],staff:[3,2]};
 function migratePlan(){
   if(!G)return;
+  if(G.unlocks)["reception","restaurant"].forEach(k=>G.unlocks.facs.includes(k)||G.unlocks.facs.push(k));
   if(G.site&&G.floors.every(f=>f.tiles)){G.site.ver=(G.site.ver||0)+1;G.floors.forEach(fixDoors);return}
   G.site={w:SW,h:SH,ver:1};
   G.floors.forEach(f=>{f.tiles="0".repeat(SW*SH);f.doors=[];f.lifts=[{x:15,y:26}];f.jobs=[];f.status="open";setRect(f,{x:15,y:20,w:24,h:14},1)});
@@ -2033,7 +2045,9 @@ function mapInfoHTML(){
   U.plan.sel=null;
   const rs=G.rooms.filter(r=>r.floorId===f.id),bad=itemsOn(f.id).filter(o=>o.rect&&G.clock.m>=(o.readyAt||0)&&!reachable(o));let gN=0,sN=0;for(const a of AG.values()){if(a.exiting)continue;a.kind==="guest"?gN++:sN++}
   const ext=floorIdx(f)===0?exteriorDoors(f).length:null,lifts=(f.lifts||[]).length;
-  return `<div class="ch"><h2>${esc(f.name)}</h2></div>
+  const steps=[[G.floors.some(g=>floorTiles(g)>0),"Lay floor with Build area"],[exteriorDoors(G.floors[0]).length>0,"Add an outside door as the entrance (Door tool, on an outer wall)"],[G.facilities.some(o=>o.type==="reception"&&o.rect),"Zone a Reception (Rooms → Reception)"],[G.rooms.some(o=>o.rect),"Zone your first guest rooms"],[G.facilities.some(o=>o.type==="restaurant"&&o.rect),"Zone a Restaurant so guests can eat"],[G.employees.some(e=>e.dept==="Reception")&&G.employees.some(e=>e.dept==="Housekeeping"),"Hire front desk and housekeeping staff (Personnel → Hire)"]];
+  const todo=steps.some(x=>!x[0])?`<div style="margin:0 0 14px"><h3>Getting started</h3><div class="stack" style="margin-top:6px;gap:4px">${steps.map(([ok,t])=>`<div class="check"><span class="ic ${ok?"y":"o"}">${ok?"✓":""}</span><span class="small" style="${ok?"color:var(--muted);text-decoration:line-through":""}">${t}</span></div>`).join("")}</div><p class="small muted" style="margin:6px 0 0">Reservations start arriving once you have a finished guest room that guests can reach.</p></div>`:"";
+  return `<div class="ch"><h2>${esc(f.name)}</h2></div>${todo}
   <dl class="kv"><dt>Guest rooms</dt><dd>${rs.length} · ${rs.filter(r=>r.guestId).length} occupied</dd><dt>On this floor now</dt><dd>${gN} guest${gN===1?"":"s"} · ${sN} staff</dd><dt>Floor built</dt><dd>${floorTiles(f)} tiles</dd>${ext!=null?`<dt>Entrances</dt><dd>${ext||'<span style="color:var(--bad)">None. Add an outside door.</span>'}</dd>`:""}<dt>Lifts</dt><dd>${lifts||(floorIdx(f)>0?'<span style="color:var(--bad)">None. Guests can\'t get up here.</span>':"None")}</dd>${bad.length?`<dt>Can't be reached</dt><dd style="color:var(--bad)">${bad.map(itemName).join(", ")}</dd>`:""}</dl>
   <p class="small muted" style="margin:10px 0 0">${TOOL_HELP.select}</p>`;
 }
