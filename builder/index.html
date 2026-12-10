@@ -245,6 +245,7 @@ td.r,th.r{text-align:right}
 .fchip{flex:none;min-width:36px;text-align:center;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:7px;padding:4px 10px;font-weight:600;font-size:13px;text-decoration:none}
 .fchip.on{background:var(--ink);border-color:var(--ink);color:#fff}
 .legend i.c{border-radius:50%}
+.legend i.ring{background:transparent;border:2.5px solid;border-radius:50%;width:11px;height:9px}
 button.tile,button.fac{font:inherit;color:inherit;text-align:left;cursor:pointer;width:100%}
 @media (max-width: 860px){.map-wrap{height:58vh}}
 @media (max-width: 1000px){
@@ -1728,7 +1729,8 @@ function syncAgents(first){
 }
 function moveAgents(dist,dt){
   for(const [id,a] of AG){
-    let d=dist;while(d>0&&a.path.length){const p=a.path[0],dx=p.x-a.x,dy=p.y-a.y,l=Math.hypot(dx,dy);if(l<=d){a.x=p.x;a.y=p.y;a.path.shift();d-=l}else{a.x+=dx/l*d;a.y+=dy/l*d;d=0}}
+    let d=dist;const ox=a.x,oy=a.y;while(d>0&&a.path.length){const p=a.path[0],dx=p.x-a.x,dy=p.y-a.y,l=Math.hypot(dx,dy);if(l<=d){a.x=p.x;a.y=p.y;a.path.shift();d-=l}else{a.x+=dx/l*d;a.y+=dy/l*d;d=0}}
+    const mv=Math.hypot(a.x-ox,a.y-oy);a.moving=mv>1e-4;if(a.moving){const t=Math.atan2(a.y-oy,a.x-ox);a.dir=a.dir==null?t:a.dir+Math.atan2(Math.sin(t-a.dir),Math.cos(t-a.dir))*Math.min(1,dt*12);a.walk=(a.walk||0)+mv*7}
     if(a.exiting&&!a.path.length){AG.delete(id);continue}
     if(!a.path.length&&a.home&&!a.exiting&&rnd()<dt*.1){const o=planItem(a.home.key);if(o&&o.rect){const r=o.rect;a.path=[{x:clamp(a.x+(rnd()-.5)*1.6,r.x+.5,r.x+r.w-.5),y:clamp(a.y+(rnd()-.5)*1.6,r.y+.5,r.y+r.h-.5)}]}}
   }
@@ -1852,13 +1854,53 @@ function drawMap(ts){
   if(tk==="door"&&MP.hover){const k=MP.hover,[ax,ay,bx,by]=edgeTiles(k),ok=doorCheck(f,k).ok||L.doors.has(k);x.strokeStyle=ok?C.good:C.bad;x.lineWidth=Math.max(4,u*.3);x.beginPath();if(bx>ax){x.moveTo(sx(bx),sy(ay)+u*.1);x.lineTo(sx(bx),sy(ay)+u*.9)}else{x.moveTo(sx(ax)+u*.1,sy(by));x.lineTo(sx(ax)+u*.9,sy(by))}x.stroke()}
   if(tk==="lift"&&MP.hover&&MP.hover.x!=null){const h=MP.hover,ok=liftCheck(f,h.x,h.y).ok;x.globalAlpha=.35;x.fillStyle=ok?C.good:C.bad;x.fillRect(sx(h.x),sy(h.y),2*u,2*u);x.globalAlpha=1}
   // people
-  const rad=Math.max(3.5,u*.28),sel=U.plan.sel;
-  for(const a of AG.values()){const px=sx(a.x),py=sy(a.y);if(px<-20||py<-20||px>W+20||py>H+20)continue;
-    if(a.kind==="guest"){const g=G.guests[a.ref],s=g?g.sat:70;x.beginPath();x.arc(px,py,rad,0,Math.PI*2);x.fillStyle=s>=65?C.good:s>=40?C.warn:C.bad;x.fill();x.lineWidth=1.5;x.strokeStyle=C.surface;x.stroke();
-      if(g&&g.act==="Sleeping"&&!a.path.length){x.fillStyle=C.muted;x.font=font(700,Math.max(9,u*.4));x.fillText("z",px+rad,py-rad)}}
-    else{const e=G.employees.find(y=>y.id===a.ref),d=e?e.dept:"";rr(x,px-rad,py-rad,rad*2,rad*2,3);x.fillStyle={Housekeeping:C.info,Kitchen:C.brass,Restaurant:C.brass,Maintenance:C.idle,Security:C.idle,Spa:C.info,Fitness:C.info}[d]||C.text;x.fill();x.lineWidth=1.5;x.strokeStyle=C.surface;x.stroke()}
-    if(sel&&sel.id===a.ref&&sel.kind===a.kind){x.beginPath();x.arc(px,py,rad+5,0,Math.PI*2);x.strokeStyle=C.brass;x.lineWidth=2.5;x.stroke()}
+  const rad=Math.max(4.5,u*.32),sel=U.plan.sel;
+  const list=[...AG.values()].sort((p,q)=>p.y-q.y);
+  for(const a of list){const px=sx(a.x),py=sy(a.y);if(px<-30||py<-30||px>W+30||py>H+30)continue;
+    let mood=null,look;
+    if(a.kind==="guest"){const g=G.guests[a.ref],s=g?g.sat:70;mood=s>=65?C.good:s>=40?C.warn:C.bad;look=guestLook(a.ref);
+      if(g&&g.act==="Sleeping"&&!a.moving){drawSleeper(x,px,py,rad,look,a);x.fillStyle=C.muted;x.font=font(700,Math.max(10,u*.42));x.fillText("z",px+rad*1.1,py-rad*1.2);x.font=font(700,Math.max(8,u*.32));x.fillText("z",px+rad*1.8,py-rad*1.9);if(sel&&sel.id===a.ref&&sel.kind===a.kind){x.beginPath();x.arc(px,py,rad*1.9,0,Math.PI*2);x.strokeStyle=C.brass;x.lineWidth=2.5;x.stroke()}continue}}
+    else{const e=G.employees.find(y=>y.id===a.ref);look=staffLook(e)}
+    drawPerson(x,px,py,rad,a,look,mood);
+    if(sel&&sel.id===a.ref&&sel.kind===a.kind){x.beginPath();x.arc(px,py,rad*1.75,0,Math.PI*2);x.strokeStyle=C.brass;x.lineWidth=2.5;x.stroke()}
   }
+}
+const SKIN=["#f3cfae","#e7b48f","#d29a6c","#b07246","#8a5532","#5f3a22"];
+const HAIR=["#2a1b12","#4b3020","#7a4a26","#c9a15f","#1b1b1b","#a8a8a8","#9c3d1f","#e0d2b4"];
+const CLOTHES=["#3b6ea5","#c0504d","#4f9a5a","#8064a2","#e2a03a","#2e8b8b","#d4689a","#5c6b7a","#a0522d","#f2f2f2","#283c63"];
+const UNIFORM={Housekeeping:{body:"#8fb8e0",trim:"#ffffff",hat:null},Kitchen:{body:"#f5f5f2",trim:"#d9d9d4",hat:"#ffffff"},Restaurant:{body:"#262626",trim:"#ffffff",hat:null},Reception:{body:"#1f3a5f",trim:"#c99a3b",hat:null},Management:{body:"#2d2d3a",trim:"#c99a3b",hat:null},"Guest services":{body:"#1f3a5f",trim:"#c99a3b",hat:null},Maintenance:{body:"#d9822b",trim:"#5a3a16",hat:"#f2c230"},Security:{body:"#3a4249",trim:"#c7cdd2",hat:"#20262b"},Spa:{body:"#7fc4b2",trim:"#ffffff",hat:null},Fitness:{body:"#3c9d6b",trim:"#ffffff",hat:null}};
+function guestLook(id){const h=hsh(id);return {skin:SKIN[h%SKIN.length],hair:HAIR[(h>>>4)%HAIR.length],body:CLOTHES[(h>>>9)%CLOTHES.length],trim:null,hat:null,bald:((h>>>14)%9)===0}}
+function staffLook(e){const h=hsh(e?e.id:"x"),u=UNIFORM[e?e.dept:""]||UNIFORM.Reception;return {skin:SKIN[h%SKIN.length],hair:HAIR[(h>>>4)%HAIR.length],body:u.body,trim:u.trim,hat:u.hat,staff:true}}
+function shade(hex,f){const n=parseInt(hex.slice(1),16);const c=[(n>>16)&255,(n>>8)&255,n&255].map(v=>Math.max(0,Math.min(255,Math.round(v*f))));return "#"+c.map(v=>v.toString(16).padStart(2,"0")).join("")}
+function drawPerson(x,px,py,r,a,L,mood){
+  const dir=a.dir??Math.PI/2,sw=a.moving?Math.sin(a.walk||0):0,bob=a.moving?Math.abs(Math.cos(a.walk||0))*r*.06:0;
+  x.save();x.translate(px,py);
+  x.beginPath();x.ellipse(0,r*.18,r*1.05,r*.78,0,0,Math.PI*2);x.fillStyle="rgba(0,0,0,.13)";x.fill();
+  if(mood){x.beginPath();x.ellipse(0,r*.12,r*1.32,r*1.02,0,0,Math.PI*2);x.strokeStyle=mood;x.lineWidth=Math.max(1.6,r*.2);x.stroke()}
+  x.rotate(dir+Math.PI/2);x.translate(0,-bob);
+  const out=shade(L.body,.6),lw=Math.max(1,r*.11);
+  // arms: sleeves at the shoulders, hands swing forward and back
+  for(const side of [-1,1]){const hy=-sw*side*r*.5;
+    x.beginPath();x.ellipse(side*r*.95,hy*.4,r*.3,r*.42,0,0,Math.PI*2);x.fillStyle=L.body;x.fill();x.lineWidth=lw;x.strokeStyle=out;x.stroke();
+    x.beginPath();x.arc(side*r*.98,hy-r*.38,r*.2,0,Math.PI*2);x.fillStyle=L.skin;x.fill();x.lineWidth=lw*.8;x.strokeStyle=shade(L.skin,.72);x.stroke()}
+  // torso seen from above: a shoulder oval
+  x.beginPath();x.ellipse(0,r*.1,r*.98,r*.56,0,0,Math.PI*2);x.fillStyle=L.body;x.fill();x.lineWidth=lw;x.strokeStyle=out;x.stroke();
+  if(L.trim){x.fillStyle=L.trim;for(const side of [-1,1]){x.beginPath();x.ellipse(side*r*.62,r*.02,r*.2,r*.14,0,0,Math.PI*2);x.fill()}}
+  // head: top of the head is hair, the face shows at the front
+  const hr=r*.5,hy=-r*.02;
+  x.beginPath();x.arc(0,hy,hr,0,Math.PI*2);x.fillStyle=L.bald?L.skin:L.hair;x.fill();x.lineWidth=lw;x.strokeStyle=shade(L.bald?L.skin:L.hair,.7);x.stroke();
+  if(!L.bald&&!L.hat){x.save();x.beginPath();x.arc(0,hy,hr,0,Math.PI*2);x.clip();x.beginPath();x.ellipse(0,hy-hr*.78,hr*.78,hr*.42,0,0,Math.PI*2);x.fillStyle=L.skin;x.fill();x.restore()}
+  if(L.hat){if(L.hat==="#ffffff"){x.beginPath();x.arc(0,hy+r*.02,hr*1.15,0,Math.PI*2);x.fillStyle="#ffffff";x.fill();x.lineWidth=lw;x.strokeStyle="#cfcfca";x.stroke();x.beginPath();x.arc(0,hy+r*.02,hr*.62,0,Math.PI*2);x.stroke()}
+    else{x.beginPath();x.arc(0,hy,hr*1.02,0,Math.PI*2);x.fillStyle=L.hat;x.fill();x.lineWidth=lw;x.strokeStyle=shade(L.hat,.65);x.stroke();x.beginPath();x.ellipse(0,hy-hr*.95,hr*.8,hr*.3,0,0,Math.PI*2);x.fillStyle=shade(L.hat,.8);x.fill()}}
+  x.beginPath();x.arc(0,hy-hr*.98,Math.max(1,hr*.17),0,Math.PI*2);x.fillStyle=shade(L.skin,.82);x.fill();
+  x.restore();
+}
+function drawSleeper(x,px,py,r,L,a){
+  x.save();x.translate(px,py);
+  x.beginPath();x.ellipse(0,0,r*.95,r*1.55,0,0,Math.PI*2);x.fillStyle=shade(L.body,1.15);x.fill();x.lineWidth=1;x.strokeStyle=shade(L.body,.6);x.stroke();
+  x.beginPath();x.arc(0,-r*1.05,r*.55,0,Math.PI*2);x.fillStyle=L.skin;x.fill();x.strokeStyle=shade(L.skin,.7);x.stroke();
+  if(!L.bald){x.beginPath();x.arc(0,-r*1.05,r*.55,Math.PI,Math.PI*2);x.fillStyle=L.hair;x.fill()}
+  x.restore();
 }
 
 /* ---------- camera, input ---------- */
@@ -2025,7 +2067,7 @@ VIEWS.floor=()=>{
     ${t.kind==="room"?`<div class="ptools" role="toolbar" aria-label="Room types"><span class="tgl">Rooms</span>${RT_KEYS.map(k=>chip("room",k,ROOM_TYPES[k].label)).join("")}<span class="tgl">Facilities</span>${Object.keys(FAC_TYPES).map(k=>chip("fac",k,FAC_SHORT[k])).join("")}</div>`:""}
     <div class="map-wrap"><canvas id="map" role="img" aria-label="Top-down map of ${esc(f.name)}. The lists below give the same rooms and facilities."></canvas>
       <div class="map-ctl"><button type="button" data-act="mapZoom" data-v="in" aria-label="Zoom in">+</button><button type="button" data-act="mapZoom" data-v="out" aria-label="Zoom out">−</button><button type="button" data-act="mapZoom" data-v="fit">Fit</button></div></div>
-    <div class="legend"><span><i class="c" style="background:var(--good)"></i>Happy guest</span><span><i class="c" style="background:var(--warn)"></i>Unhappy</span><span><i class="c" style="background:var(--bad)"></i>Angry</span><span><i style="background:var(--info)"></i>Housekeeping, spa, fitness</span><span><i style="background:var(--brass)"></i>Kitchen, restaurant</span><span><i style="background:var(--text)"></i>Front desk</span><span><i style="background:var(--idle)"></i>Maintenance, security</span></div>
+    <div class="legend"><span><i class="ring" style="border-color:var(--good)"></i>Happy guest</span><span><i class="ring" style="border-color:var(--warn)"></i>Unhappy</span><span><i class="ring" style="border-color:var(--bad)"></i>Angry</span><span>Staff uniforms:</span><span><i style="background:#8fb8e0"></i>Housekeeping</span><span><i style="background:#f5f5f2;box-shadow:inset 0 0 0 1px var(--line)"></i>Kitchen</span><span><i style="background:#262626"></i>Restaurant</span><span><i style="background:#1f3a5f"></i>Front desk</span><span><i style="background:#d9822b"></i>Maintenance</span><span><i style="background:#3a4249"></i>Security</span><span><i style="background:#7fc4b2"></i>Spa</span><span><i style="background:#3c9d6b"></i>Fitness</span></div>
   </div>
   <div class="card" id="plan-info"></div>
   <div class="grid g2" id="plan-list"></div>`;
