@@ -9,7 +9,14 @@ A browser-based hotel management simulator. You run the hotel through a manageme
 | **Hotel Authority** | `index.html` | The original management game. Run the hotel from a dashboard of lists, tables, profiles and reports. |
 | **Hotel Authority Builder** | `builder/index.html` | The same simulation plus a Prison Architect–style map. Build the hotel out tile by tile across multiple floors. |
 
-Each game keeps its own save, so playing one never changes the other. Both are single self-contained files with no build step: open either in any modern browser. With GitHub Pages turned on, they're at `/` and `/builder/`.
+Each game keeps its own save, so playing one never changes the other. Both are single self-contained files with no build step: open either in any modern browser.
+
+### Play on GitHub Pages
+
+Turn on Pages once: **Settings → Pages → Build and deployment → Source: Deploy from a branch → Branch: `main`, folder `/ (root)` → Save**. A minute or two later the games are at:
+
+- Hotel Authority: https://annabxclu.github.io/Hotel-Authority/
+- Hotel Authority Builder: https://annabxclu.github.io/Hotel-Authority/builder/
 
 ## What's in this prototype
 
