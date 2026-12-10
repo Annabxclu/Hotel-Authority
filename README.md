@@ -2,13 +2,18 @@
 
 A browser-based hotel management simulator. You run the hotel through a management dashboard of lists, tables, profiles and reports. There are no 3D graphics or animated characters.
 
-## Play
+## Two games
 
-Open `index.html` in any modern browser. It is a single self-contained file with no build step.
+| Game | File | What it is |
+|---|---|---|
+| **Hotel Authority** | `index.html` | The original management game. Run the hotel from a dashboard of lists, tables, profiles and reports. |
+| **Hotel Authority Builder** | `builder/index.html` | The same simulation plus a Prison Architect–style map. Build the hotel out tile by tile across multiple floors. |
+
+Each game keeps its own save, so playing one never changes the other. Both are single self-contained files with no build step: open either in any modern browser. With GitHub Pages turned on, they're at `/` and `/builder/`.
 
 ## What's in this prototype
 
-- **Hotel map (Prison Architect–style builder):** one top-down map of your land per floor (56 × 40 tiles, with a road along the bottom). Tools: **Build area** lays floor (walls go up around it automatically; upper floors only on top of the floor below), **Rooms** zones a rectangle of any size above each type's minimum (bigger rooms cost more and please guests more; a door onto the corridor is added automatically; pools and car parks can also go outside on the grass), **Door** adds or removes doors, **Lift** links floors, **Demolish** clears an area for a partial refund. Construction takes game time. Rooms only go on sale once they're finished and guests can walk to them from an entrance. Guests (circles, coloured by mood) and staff (squares, coloured by department) walk the corridors using pathfinding. Pan by dragging, zoom with pinch, scroll or the +/− buttons.
+- **Hotel map (Builder only):** one top-down map of your land per floor (56 × 40 tiles, with a road along the bottom). Tools: **Build area** lays floor (walls go up around it automatically; upper floors only on top of the floor below), **Rooms** zones a rectangle of any size above each type's minimum (bigger rooms cost more and please guests more; a door onto the corridor is added automatically; pools and car parks can also go outside on the grass), **Door** adds or removes doors, **Lift** links floors, **Demolish** clears an area for a partial refund. Construction takes game time. Rooms only go on sale once they're finished and guests can walk to them from an entrance. Guests (circles, coloured by mood) and staff (squares, coloured by department) walk the corridors using pathfinding. Pan by dragging, zoom with pinch, scroll or the +/− buttons.
 - **Setup:** hotel name, Sandbox or Career mode, starting budget and starting rating. Every hotel starts with 2 floors, 3 guest rooms, a reception, a restaurant and 9 staff.
 - **Game clock:** 1 real second = 1 game minute at 1×. Pause, 1×, 2× and 4× speeds. The clock pauses when the tab is hidden.
 - **Reservations:** requests are generated automatically. The player accepts, declines or offers another room. Overlapping bookings are blocked, and confirmed guests who never arrive become no-shows.
