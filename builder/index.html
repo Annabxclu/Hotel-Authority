@@ -238,6 +238,9 @@ td.r,th.r{text-align:right}
 .map-wrap{position:relative;height:min(66vh,640px);min-height:300px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface-2)}
 #map{display:block;touch-action:none;cursor:grab}
 .building #map{cursor:crosshair}
+.map-bar{position:absolute;left:10px;right:62px;bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 10px;box-shadow:0 4px 14px rgba(0,0,0,.18);font-size:13px;line-height:1.3}
+.map-bar:empty{display:none}
+.map-bar span{flex:1 1 160px;min-width:0}
 .map-ctl{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px}
 .map-ctl button{min-width:38px;height:36px;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:8px;font-weight:700;font-size:15px;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.12)}
 .map-ctl button:last-child{font-size:12px}
@@ -1840,6 +1843,9 @@ function drawMap(ts){
       x.setLineDash([]);
     }
   }
+  // floor under construction
+  for(const j of f.jobs||[]){const r=j.rect,mins=Math.max(1,j.readyAt-now);const t=`Building floor · ${mins} min`;x.font=font(600,clamp(u*.42,10,14));const tw=x.measureText(t).width;const cx=sx(r.x+r.w/2),cy=sy(r.y+r.h/2);
+    if(cx<-tw||cy<-20||cx>W+tw||cy>H+20)continue;x.fillStyle=C.info;rr(x,cx-tw/2-8,cy-12,tw+16,24,6);x.fill();x.fillStyle="#fff";x.fillText(t,cx-tw/2,cy+5)}
   // lifts
   for(const l of f.lifts||[]){const px=sx(l.x),py=sy(l.y);rr(x,px+u*.15,py+u*.15,u*1.7,u*1.7,4);x.fillStyle=C["line-2"];x.fill();x.strokeStyle=C.text;x.lineWidth=Math.max(1.5,u*.1);x.stroke();
     if(u>=10){x.fillStyle=C.text;x.font=font(700,Math.max(8,u*.38));x.textAlign="center";x.fillText("LIFT",px+u,py+u*1.05);x.font=font(700,Math.max(7,u*.32));x.fillText("▲▼",px+u,py+u*1.5);x.textAlign="left"}}
@@ -1981,7 +1987,7 @@ function planMount(){
   const c=document.getElementById("map");if(!c){MP.canvas=null;return}
   if(c!==MP.canvas){MP.canvas=c;MP.ctx=c.getContext("2d");bindMap(c);mapResize();if(!MP.cam||MP.camG!==G){camFit();MP.camG=G}}
   if(MP.floor!==U.plan.floor){MP.floor=U.plan.floor;AG.clear();MP.first=true}
-  MP.dyn="";MP.dynList="";mapDynamic(true);
+  MP.dyn="";MP.dynList="";MP.dynBar=null;mapDynamic(true);
   if(!MP.raf)MP.raf=requestAnimationFrame(mapFrame);
 }
 function mapFrame(ts){
@@ -2057,8 +2063,22 @@ function mapListHTML(){
   <div class="card"><div class="ch"><h2>Guest rooms</h2><span class="small muted">${rs.length}</span></div>${rs.length?`<div class="tiles">${rs.map(r=>{const s=STATUS[roomStatus(r)];return `<button type="button" class="tile ${s[1]}" data-act="planSel" data-kind="room" data-id="${r.id}"><b>${r.number}</b><span class="small">${ROOM_TYPES[r.cat].label} · ${money(r.price)}</span><span class="small muted">${s[0]}</span>${r.guestId?`<span class="small">${esc(G.guests[r.guestId].name)}</span>`:""}</button>`}).join("")}</div>`:`<div class="empty">No guest rooms on this floor yet. Use Rooms to zone one.</div>`}</div>
   <div class="card"><div class="ch"><h2>Facilities</h2></div>${fs.length?`<div class="tiles">${fs.map(o=>`<button type="button" class="fac" data-act="planSel" data-kind="fac" data-id="${o.id}"><b>${FAC_TYPES[o.type].label}</b><span class="small muted">${o.rect?o.rect.w+" × "+o.rect.h+" tiles":"not placed"} · ${money(FAC_TYPES[o.type].op)}/day</span>${usable(o)?pill(o.status==="open"?"Open":"Closed",o.status==="open"?"good":"idle"):pill(G.clock.m<(o.readyAt||0)?"Building":"No access",G.clock.m<(o.readyAt||0)?"info":"bad")}</button>`).join("")}</div>`:`<div class="empty">No facilities on this floor.</div>`}</div>`;
 }
+function mapBarHTML(){
+  const t=U.plan.tool,p=U.plan.pending;if(t.kind==="select")return "";
+  const hint={build:"Drag across the grass to mark out floor, or tap two opposite corners.",room:t.key?`Drag a rectangle on built floor for the ${typeLabel(t.rk,t.key).toLowerCase()}, or tap two corners.`:"Pick a room type above the map first.",door:"Tap a wall to add or remove a door.",lift:"Tap a corridor spot to place a lift.",demolish:"Drag over what you want to remove.",place:"Drag a rectangle to place it."}[t.kind]||"";
+  if(U.plan.anchor)return `<span>Corner set. Now tap the opposite corner.</span><button class="btn sm" data-act="planCancel">Cancel</button>`;
+  if(p&&(p.rect||p.lift)){
+    const cost=p.chk&&p.chk.cost?" · "+money(p.chk.cost):"";
+    if(t.kind==="demolish")return p.ok?`<span><b>Demolish here?</b> Refund ${money(p.plan.refund)}</span><button class="btn sm danger" data-act="mapConfirm">Demolish</button><button class="btn sm" data-act="planCancel">Cancel</button>`:`<span style="color:var(--bad)">Nothing to remove there.</span><button class="btn sm" data-act="planCancel">OK</button>`;
+    if(!p.ok)return `<span style="color:var(--bad)">${esc(p.lift?p.chk.why:p.label)}</span><button class="btn sm" data-act="planCancel">OK</button>`;
+    const what=p.lift?"Build lift":t.kind==="build"?`Build ${p.chk.n} tiles of floor`:t.kind==="place"?"Place it here":`Build ${typeLabel(t.rk,t.key).toLowerCase()} (${p.rect.w} × ${p.rect.h})`;
+    return `<span><b>${esc(what)}</b>${cost}</span><button class="btn sm pri" data-act="mapConfirm">${t.kind==="place"?"Place":"Build"}${cost}</button><button class="btn sm" data-act="planCancel">Cancel</button>`;
+  }
+  return `<span class="muted">${hint}</span>`;
+}
 function mapDynamic(force){
   const info=document.getElementById("plan-info"),list=document.getElementById("plan-list");if(!info||!G)return;
+  const bar=document.getElementById("map-bar");if(bar){const h=mapBarHTML();if(h!==MP.dynBar){bar.innerHTML=h;MP.dynBar=h}}
   if(!force&&(touching||Date.now()-lastTouch<700))return;
   const a=mapInfoHTML();if(a!==MP.dyn){info.innerHTML=a;MP.dyn=a}
   const b=mapListHTML();if(b!==MP.dynList){list.innerHTML=b;MP.dynList=b}
@@ -2080,6 +2100,7 @@ VIEWS.floor=()=>{
     <div class="mtools" role="toolbar" aria-label="Map tools">${tb("select","Select")}${tb("build","Build area")}${tb("room","Rooms")}${tb("door","Door")}${tb("lift","Lift")}${tb("demolish","Demolish")}</div>
     ${t.kind==="room"?`<div class="ptools" role="toolbar" aria-label="Room types"><span class="tgl">Rooms</span>${RT_KEYS.map(k=>chip("room",k,ROOM_TYPES[k].label)).join("")}<span class="tgl">Facilities</span>${Object.keys(FAC_TYPES).map(k=>chip("fac",k,FAC_SHORT[k])).join("")}</div>`:""}
     <div class="map-wrap"><canvas id="map" role="img" aria-label="Top-down map of ${esc(f.name)}. The lists below give the same rooms and facilities."></canvas>
+      <div class="map-bar" id="map-bar" aria-live="polite"></div>
       <div class="map-ctl"><button type="button" data-act="mapZoom" data-v="in" aria-label="Zoom in">+</button><button type="button" data-act="mapZoom" data-v="out" aria-label="Zoom out">−</button><button type="button" data-act="mapZoom" data-v="fit">Fit</button></div></div>
     <div class="legend"><span><i class="ring" style="border-color:var(--good)"></i>Happy guest</span><span><i class="ring" style="border-color:var(--warn)"></i>Unhappy</span><span><i class="ring" style="border-color:var(--bad)"></i>Angry</span><span>Staff uniforms:</span><span><i style="background:#8fb8e0"></i>Housekeeping</span><span><i style="background:#f5f5f2;box-shadow:inset 0 0 0 1px var(--line)"></i>Kitchen</span><span><i style="background:#262626"></i>Restaurant</span><span><i style="background:#1f3a5f"></i>Front desk</span><span><i style="background:#d9822b"></i>Maintenance</span><span><i style="background:#3a4249"></i>Security</span><span><i style="background:#7fc4b2"></i>Spa</span><span><i style="background:#3c9d6b"></i>Fitness</span></div>
   </div>
