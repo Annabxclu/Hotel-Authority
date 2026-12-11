@@ -235,6 +235,19 @@ td.r,th.r{text-align:right}
 .tool.on{border-color:var(--brass);background:var(--brass-soft);box-shadow:inset 0 0 0 1px var(--brass)}
 .tool:disabled{opacity:.42;cursor:not-allowed}
 .tool b{font-size:12.5px;white-space:nowrap} .tool span{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.maptop{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.maptop .grow{flex:1}
+.maptop .switch{font-size:13px}
+.mapshell{display:flex;flex-direction:column;gap:16px}
+html.mapfull .view{overflow:hidden}
+.mapshell.full{position:fixed;inset:0;z-index:35;background:var(--bg);display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:10px;padding:10px}
+.mapshell.full .mapcard{display:flex;flex-direction:column;min-height:0;padding:10px}
+.mapshell.full .map-wrap{flex:1;height:auto;min-height:0}
+.mapshell.full .legend{display:none}
+.mapshell.full #plan-info{overflow-y:auto;min-height:0;padding:12px}
+.mapshell.full .maptop{margin-bottom:8px}
+.mapshell.full .mtools{margin-bottom:8px}
+@media (max-width: 900px){.mapshell.full{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto}.mapshell.full #plan-info{max-height:30vh}}
 .map-wrap{position:relative;height:min(66vh,640px);min-height:300px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface-2)}
 #map{display:block;touch-action:none;cursor:grab}
 .building #map{cursor:crosshair}
@@ -944,7 +957,7 @@ function renderMain(scrollTop){
   lastMainHTML=html;
   const st=v.scrollTop;const sx=[...v.querySelectorAll(".tw,.tabs")].map(el=>el.scrollLeft);
   v.innerHTML=html;
-  if(view==="floor")planMount();
+  if(view==="floor")planMount();else document.documentElement.classList.remove("mapfull");
   v.scrollTop=scrollTop?0:st;
   if(!scrollTop)v.querySelectorAll(".tw,.tabs").forEach((el,i)=>{if(sx[i])el.scrollLeft=sx[i]});
   if(fid){const el=document.getElementById(fid);if(el){el.focus();if(sel&&el.setSelectionRange)try{el.setSelectionRange(sel[0],sel[1])}catch(e){}}}
@@ -1732,6 +1745,7 @@ function migratePlan(){
 /* ---------- people ---------- */
 const MP={canvas:null,ctx:null,dpr:1,W:0,H:0,cam:null,raf:null,last:0,lastSync:0,first:true,floor:null,ptrs:new Map(),gest:null,pinch:null,hover:null,colors:null,colorsAt:0,dyn:"",dynList:"",ver:-1,dark:false};
 const AG=new Map();
+function mapFullOn(){if(U.plan.full==null){let v=null;try{v=localStorage.getItem("hab-mapfull")}catch(e){}U.plan.full=v==null?!!(window.matchMedia&&matchMedia("(pointer: coarse)").matches):v==="1"}return U.plan.full}
 U.plan={floor:null,tool:{kind:"select"},pending:null,anchor:null,sel:null,drag:null};
 function facPick(type,id){const l=G.facilities.filter(f=>f.type===type&&f.rect&&(f.status==="open"||FAC_TYPES[type].core));return l.length?l[hsh(id)%l.length]:null}
 function spotIn(o,seed){const r=o.rect,h=hsh(seed);return {x:r.x+.6+((h%997)/997)*(r.w-1.2),y:r.y+.6+(((h>>>10)%991)/991)*(r.h-1.2)}}
@@ -2008,19 +2022,20 @@ function bindMap(c){
   const up=e=>{
     MP.ptrs.delete(e.pointerId);if(MP.pinch){if(MP.ptrs.size<2)MP.pinch=null;MP.gest=null;return}
     const g=MP.gest;MP.gest=null;if(!g)return;const tk=U.plan.tool.kind;
-    if(g.moved){if(U.plan.drag){U.plan.pending=U.plan.drag;U.plan.drag=null;mapDynamic(true)}return}
+    if(g.moved){if(U.plan.drag){U.plan.pending=U.plan.drag;U.plan.drag=null;if(quickGo())return;mapDynamic(true)}return}
     const w=toWorld(e),tile={x:Math.floor(w.wx),y:Math.floor(w.wy)};
     if(tk==="select")return mapTap(w);
     if(tk==="door"){const k=nearestEdge(w.wx,w.wy);if(k)result(A._door(k));return}
-    if(tk==="lift"){const lx=Math.floor(w.wx-.5),ly=Math.floor(w.wy-.5);const c2=liftCheck(floorOf(MP.floor),lx,ly);U.plan.pending={lift:{x:lx,y:ly},ok:c2.ok,chk:c2};mapDynamic(true);return}
-    if(tk==="wall"){const v={x:Math.round(w.wx),y:Math.round(w.wy)};if(!U.plan.anchorV){U.plan.anchorV=v;U.plan.pending=null}else{U.plan.pending=evalWall(U.plan.anchorV,v);U.plan.anchorV=null}mapDynamic(true);return}
-    if(RECT_TOOLS[tk]){if(!U.plan.anchor){U.plan.anchor=tile;U.plan.pending=null}else{U.plan.pending=evalRect(tileRect(U.plan.anchor,tile));U.plan.anchor=null}mapDynamic(true)}
+    if(tk==="lift"){const lx=Math.floor(w.wx-.5),ly=Math.floor(w.wy-.5);const c2=liftCheck(floorOf(MP.floor),lx,ly);U.plan.pending={lift:{x:lx,y:ly},ok:c2.ok,chk:c2};if(quickGo())return;mapDynamic(true);return}
+    if(tk==="wall"){const v={x:Math.round(w.wx),y:Math.round(w.wy)};if(!U.plan.anchorV){U.plan.anchorV=v;U.plan.pending=null}else{U.plan.pending=evalWall(U.plan.anchorV,v);U.plan.anchorV=null;if(quickGo())return}mapDynamic(true);return}
+    if(RECT_TOOLS[tk]){if(!U.plan.anchor){U.plan.anchor=tile;U.plan.pending=null}else{U.plan.pending=evalRect(tileRect(U.plan.anchor,tile));U.plan.anchor=null;if(quickGo())return}mapDynamic(true)}
   };
   c.addEventListener("pointerup",up);c.addEventListener("pointercancel",e=>{MP.ptrs.delete(e.pointerId);MP.pinch=null;MP.gest=null;U.plan.drag=null});
   c.addEventListener("pointerleave",()=>{if(!MP.gest)MP.hover=null});
   c.addEventListener("wheel",e=>{e.preventDefault();const r=c.getBoundingClientRect();zoomAt(e.deltaY<0?1.12:1/1.12,e.clientX-r.left,e.clientY-r.top)},{passive:false});
   c.addEventListener("contextmenu",e=>e.preventDefault());
 }
+function quickGo(){const p=U.plan.pending;if(!G.settings.quick||!p||!p.ok||U.plan.tool.kind==="demolish")return false;A.mapConfirm();return true}
 function mapTap(w){
   let best=null,bd=.7;for(const a of AG.values()){const d=Math.hypot(a.x-w.wx,a.y-w.wy);if(d<bd){bd=d;best=a}}
   if(best)U.plan.sel={kind:best.kind,id:best.ref};
@@ -2028,6 +2043,7 @@ function mapTap(w){
   mapDynamic(true);
 }
 function planMount(){
+  document.documentElement.classList.toggle("mapfull",!!document.querySelector(".mapshell.full"));
   const c=document.getElementById("map");if(!c){MP.canvas=null;return}
   if(c!==MP.canvas){MP.canvas=c;MP.ctx=c.getContext("2d");bindMap(c);mapResize();if(!MP.cam||MP.camG!==G){camFit();MP.camG=G}}
   if(MP.floor!==U.plan.floor){MP.floor=U.plan.floor;AG.clear();MP.first=true}
@@ -2127,6 +2143,7 @@ function mapBarHTML(){
 }
 function mapDynamic(force){
   const info=document.getElementById("plan-info"),list=document.getElementById("plan-list");if(!info||!G)return;
+  const hud=document.getElementById("map-hud");if(hud){const h=`${clockStr(G.clock.m).replace("Day ","D")} · ${money(G.balance)}`;if(hud.textContent!==h)hud.textContent=h}
   const bar=document.getElementById("map-bar");if(bar){const h=mapBarHTML();if(h!==MP.dynBar){bar.innerHTML=h;MP.dynBar=h}}
   if(!force&&(touching||Date.now()-lastTouch<700))return;
   const a=mapInfoHTML();if(a!==MP.dyn){info.innerHTML=a;MP.dyn=a}
@@ -2137,16 +2154,16 @@ function mapDynamic(force){
 VIEWS.floor=()=>{
   const f=G.floors.find(x=>x.id===param);if(!f)return `${phead("Floor not found")}<a href="#floors">Back to floors</a>`;
   if(U.plan.floor!==f.id){U.plan.floor=f.id;U.plan.pending=null;U.plan.anchor=null;if(U.plan.tool.kind==="place")U.plan.tool={kind:"select"};if(U.plan.sel&&(U.plan.sel.kind==="room"||U.plan.sel.kind==="fac")&&planItem(U.plan.sel.id)?.floorId!==f.id)U.plan.sel=null}
-  const rs=G.rooms.filter(r=>r.floorId===f.id),fs=G.facilities.filter(x=>x.floorId===f.id),i=G.floors.indexOf(f),prev=G.floors[i-1],next=G.floors[i+1],t=U.plan.tool;
+  const rs=G.rooms.filter(r=>r.floorId===f.id),fs=G.facilities.filter(x=>x.floorId===f.id),i=G.floors.indexOf(f),prev=G.floors[i-1],next=G.floors[i+1],t=U.plan.tool,full=mapFullOn();
   const tb=(k,l)=>`<button type="button" class="mtool ${t.kind===k?"on":""}" data-act="mapTool" data-v="${k}" aria-pressed="${t.kind===k}">${l}</button>`;
   const chip=(rk,key,label)=>{const on=t.kind==="room"&&t.rk===rk&&t.key===key,locked=rk==="room"?!G.unlocks.rooms.includes(key):!G.unlocks.facs.includes(key),[a,s]=minFor(rk,key),c=zoneCost(rk,key,a);
     return `<button type="button" class="tool ${on?"on":""}" data-act="mapRoomType" data-v="${rk}:${key}" ${locked||!canAfford(c)?"disabled":""} aria-pressed="${on}"><b>${label}</b><span>${locked?"Locked":`${a}+ tiles · ${money(c)}`}</span></button>`};
   const nav=(o,lbl,arrow)=>o?`<a class="btn sm" href="#floor-${o.id}" aria-label="${lbl}">${arrow}</a>`:`<span class="btn sm" aria-hidden="true" style="opacity:.35">${arrow}</span>`;
   return `<div class="crumb"><a href="#floors">Floors</a> / ${esc(f.name)}</div>
   ${phead(esc(f.name),`${rs.length} rooms · ${fs.length} facilities · ${floorTiles(f)} tiles of floor`,`<button class="btn" data-act="buyFloor">Add floor ${G.floors.length+1}</button>`)}
-  <div class="fchips">${nav(prev,"Floor below","◀")}${G.floors.map(x=>`<a class="fchip ${x.id===f.id?"on":""}" href="#floor-${x.id}" aria-label="${esc(x.name)}">${x.number===1?"G":x.number}</a>`).join("")}${nav(next,"Floor above","▶")}</div>
+  <div class="mapshell ${full?"full":""}">
   <div class="card mapcard ${t.kind!=="select"?"building":""}">
-    <div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="switch ${G.settings.instant?"on":""}" data-act="toggle" data-v="instant" role="switch" aria-checked="${!!G.settings.instant}" tabindex="0"><i></i>Test mode: instant building</span></div>
+    <div class="maptop"><div class="fchips">${nav(prev,"Floor below","◀")}${G.floors.map(x=>`<a class="fchip ${x.id===f.id?"on":""}" href="#floor-${x.id}" aria-label="${esc(x.name)}">${x.number===1?"G":x.number}</a>`).join("")}${nav(next,"Floor above","▶")}</div><span class="grow"></span><span id="map-hud" class="small mono"></span><span class="switch ${G.settings.instant?"on":""}" data-act="toggle" data-v="instant" role="switch" aria-checked="${!!G.settings.instant}" tabindex="0"><i></i>Instant build</span><span class="switch ${G.settings.quick?"on":""}" data-act="toggle" data-v="quick" role="switch" aria-checked="${!!G.settings.quick}" tabindex="0"><i></i>Build on release</span><button type="button" class="btn sm" data-act="mapFull">${full?"Exit full screen":"Full screen"}</button></div>
     <div class="mtools" role="toolbar" aria-label="Map tools">${tb("select","Select")}${tb("build","Build area")}${tb("wall","Wall")}${tb("room","Rooms")}${tb("door","Door")}${tb("lift","Lift")}${tb("demolish","Demolish")}</div>
     ${t.kind==="wall"?`<div class="ptools" role="toolbar" aria-label="Wall shape">${[["line","Line","Drag along a grid line"],["box","Box","Drag out an enclosure"]].map(([k,l,d])=>`<button type="button" class="tool ${(t.shape||"line")===k?"on":""}" data-act="mapWallShape" data-v="${k}" aria-pressed="${(t.shape||"line")===k}"><b>${l}</b><span>${d}</span></button>`).join("")}</div>`:""}
     ${t.kind==="room"?`<div class="ptools" role="toolbar" aria-label="Room types"><span class="tgl">Rooms</span>${RT_KEYS.map(k=>chip("room",k,ROOM_TYPES[k].label)).join("")}<span class="tgl">Facilities</span>${Object.keys(FAC_TYPES).map(k=>chip("fac",k,FAC_SHORT[k])).join("")}</div>`:""}
@@ -2156,11 +2173,13 @@ VIEWS.floor=()=>{
     <div class="legend"><span><i class="ring" style="border-color:var(--good)"></i>Happy guest</span><span><i class="ring" style="border-color:var(--warn)"></i>Unhappy</span><span><i class="ring" style="border-color:var(--bad)"></i>Angry</span><span>Staff uniforms:</span><span><i style="background:#8fb8e0"></i>Housekeeping</span><span><i style="background:#f5f5f2;box-shadow:inset 0 0 0 1px var(--line)"></i>Kitchen</span><span><i style="background:#262626"></i>Restaurant</span><span><i style="background:#1f3a5f"></i>Front desk</span><span><i style="background:#d9822b"></i>Maintenance</span><span><i style="background:#3a4249"></i>Security</span><span><i style="background:#7fc4b2"></i>Spa</span><span><i style="background:#3c9d6b"></i>Fitness</span></div>
   </div>
   <div class="card" id="plan-info"></div>
+  </div>
   <div class="grid g2" id="plan-list"></div>`;
 };
 
 /* ---------- map actions ---------- */
 Object.assign(A,{
+  mapFull(){U.plan.full=!mapFullOn();try{localStorage.setItem("hab-mapfull",U.plan.full?"1":"0")}catch(e){}renderMain(true)},
   mapWallShape(d){U.plan.tool={kind:"wall",shape:d.v};U.plan.pending=null;U.plan.anchorV=null;renderMain()},
   mapTool(d){U.plan.tool=d.v==="room"&&U.plan.tool.kind==="room"?U.plan.tool:d.v==="wall"&&U.plan.tool.kind==="wall"?U.plan.tool:{kind:d.v};U.plan.anchorV=null;U.plan.pending=null;U.plan.anchor=null;U.plan.drag=null;if(d.v!=="select")U.plan.sel=null;renderMain()},
   mapRoomType(d){const [rk,key]=d.v.split(":");U.plan.tool={kind:"room",rk,key};U.plan.pending=null;U.plan.anchor=null;renderMain()},
