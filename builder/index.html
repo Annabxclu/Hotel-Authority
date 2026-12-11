@@ -1902,10 +1902,16 @@ function drawMap(ts){
     for(const k of pr.edges){const [ax,ay,bx,by]=edgeTiles(k);x.strokeStyle=add.size&&!add.has(k)?C.muted:col;x.lineWidth=Math.max(4,u*.22);x.beginPath();if(bx>ax){x.moveTo(sx(bx),sy(ay));x.lineTo(sx(bx),sy(ay+1))}else{x.moveTo(sx(ax),sy(by));x.lineTo(sx(ax+1),sy(by))}x.stroke()}
     x.lineCap="square";const lx=clamp(sx((pr.wall.a.x+pr.wall.b.x)/2),60,W-60),ly=clamp(sy(Math.min(pr.wall.a.y,pr.wall.b.y))-30,4,H-26),t=pr.label;x.font=font(700,13);const tw=x.measureText(t).width;
     x.fillStyle=C.surface;rr(x,lx-tw/2-7,ly,tw+14,22,6);x.fill();x.strokeStyle=col;x.lineWidth=1.5;x.stroke();x.fillStyle=C.text;x.fillText(t,lx-tw/2,ly+15.5)}
+  if(pr&&pr.lift){const l=pr.lift,ok=pr.ok,col=ok?C.good:C.bad,px=sx(l.x),py=sy(l.y);
+    x.globalAlpha=.3;x.fillStyle=col;x.fillRect(px,py,2*u,2*u);x.globalAlpha=1;
+    rr(x,px+u*.15,py+u*.15,u*1.7,u*1.7,4);x.fillStyle=C.surface;x.globalAlpha=.85;x.fill();x.globalAlpha=1;x.setLineDash([6,4]);x.strokeStyle=col;x.lineWidth=3;x.stroke();x.setLineDash([]);
+    x.fillStyle=C.text;x.font=font(700,Math.max(9,u*.38));x.textAlign="center";x.fillText("LIFT",px+u,py+u*1.05);x.font=font(700,Math.max(8,u*.32));x.fillText("▲▼",px+u,py+u*1.5);x.textAlign="left";
+    const t=ok?`Lift · floors ${pr.chk.levels.map(g=>g.number===1?"G":g.number).join(", ")} · ${money(pr.chk.cost)}`:pr.chk.why;x.font=font(700,13);const tw=x.measureText(t).width;const lx=clamp(px+u-tw/2-7,4,W-tw-18),ly=clamp(py-30,4,H-26);
+    x.fillStyle=C.surface;rr(x,lx,ly,tw+14,22,6);x.fill();x.strokeStyle=col;x.lineWidth=1.5;x.stroke();x.fillStyle=C.text;x.fillText(t,lx+7,ly+15.5)}
   if(U.plan.anchorV){const a=U.plan.anchorV;x.beginPath();x.arc(sx(a.x),sy(a.y),Math.max(5,u*.25),0,Math.PI*2);x.fillStyle=C.brass;x.fill()}
   if(U.plan.anchor){const a=U.plan.anchor;x.strokeStyle=C.brass;x.lineWidth=3;x.strokeRect(sx(a.x)+1,sy(a.y)+1,u-2,u-2)}
   if(tk==="door"&&MP.hover){const k=MP.hover,[ax,ay,bx,by]=edgeTiles(k),ok=doorCheck(f,k).ok||L.doors.has(k);x.strokeStyle=ok?C.good:C.bad;x.lineWidth=Math.max(4,u*.3);x.beginPath();if(bx>ax){x.moveTo(sx(bx),sy(ay)+u*.1);x.lineTo(sx(bx),sy(ay)+u*.9)}else{x.moveTo(sx(ax)+u*.1,sy(by));x.lineTo(sx(ax)+u*.9,sy(by))}x.stroke()}
-  if(tk==="lift"&&MP.hover&&MP.hover.x!=null){const h=MP.hover,ok=liftCheck(f,h.x,h.y).ok;x.globalAlpha=.35;x.fillStyle=ok?C.good:C.bad;x.fillRect(sx(h.x),sy(h.y),2*u,2*u);x.globalAlpha=1}
+  if(tk==="lift"&&MP.hover&&MP.hover.x!=null&&!(U.plan.pending&&U.plan.pending.lift)){const h=MP.hover,ok=liftCheck(f,h.x,h.y).ok;x.globalAlpha=.35;x.fillStyle=ok?C.good:C.bad;x.fillRect(sx(h.x),sy(h.y),2*u,2*u);x.globalAlpha=1}
   // people
   const rad=Math.max(4.5,u*.32),sel=U.plan.sel;
   const list=[...AG.values()].sort((p,q)=>p.y-q.y);
@@ -2105,14 +2111,15 @@ function mapListHTML(){
 }
 function mapBarHTML(){
   const t=U.plan.tool,p=U.plan.pending;if(t.kind==="select")return "";
-  const hint={wall:(t.shape||"line")==="box"?"Drag from one corner to the opposite corner to wall in an area.":"Drag along a grid line to draw a wall, or tap its two ends.",build:"Drag across the grass to mark out floor, or tap two opposite corners.",room:t.key?`Drag a rectangle on built floor for the ${typeLabel(t.rk,t.key).toLowerCase()}, or tap two corners.`:"Pick a room type above the map first.",door:"Tap a wall to add or remove a door.",lift:"Tap a corridor spot to place a lift.",demolish:"Drag over what you want to remove.",place:"Drag a rectangle to place it."}[t.kind]||"";
+  const hint={wall:(t.shape||"line")==="box"?"Drag from one corner to the opposite corner to wall in an area.":"Drag along a grid line to draw a wall, or tap its two ends.",build:"Drag across the grass to mark out floor, or tap two opposite corners.",room:t.key?`Drag a rectangle on built floor for the ${typeLabel(t.rk,t.key).toLowerCase()}, or tap two corners.`:"Pick a room type above the map first.",door:"Tap a wall to add or remove a door.",lift:"Tap a corridor spot to choose where the lift goes. You can check it before building.",demolish:"Drag over what you want to remove.",place:"Drag a rectangle to place it."}[t.kind]||"";
   if(U.plan.anchorV)return `<span>Wall start set. Now tap where it ends.</span><button class="btn sm" data-act="planCancel">Cancel</button>`;
   if(U.plan.anchor)return `<span>Corner set. Now tap the opposite corner.</span><button class="btn sm" data-act="planCancel">Cancel</button>`;
   if(p&&p.wall){return p.ok?`<span><b>Build ${p.chk.n} wall section${p.chk.n>1?"s":""}</b> · ${money(p.chk.cost)}</span><button class="btn sm pri" data-act="mapConfirm">Build · ${money(p.chk.cost)}</button><button class="btn sm" data-act="planCancel">Cancel</button>`:`<span style="color:var(--bad)">${esc(p.label)}</span><button class="btn sm" data-act="planCancel">OK</button>`}
   if(p&&(p.rect||p.lift)){
     const cost=p.chk&&p.chk.cost?" · "+money(p.chk.cost):"";
     if(t.kind==="demolish")return p.ok?`<span><b>Demolish here?</b> Refund ${money(p.plan.refund)}</span><button class="btn sm danger" data-act="mapConfirm">Demolish</button><button class="btn sm" data-act="planCancel">Cancel</button>`:`<span style="color:var(--bad)">Nothing to remove there.</span><button class="btn sm" data-act="planCancel">OK</button>`;
-    if(!p.ok)return `<span style="color:var(--bad)">${esc(p.lift?p.chk.why:p.label)}</span><button class="btn sm" data-act="planCancel">OK</button>`;
+    if(!p.ok)return `<span style="color:var(--bad)">${esc(p.lift?p.chk.why:p.label)}${p.lift?'<br><span class="muted">Tap a corridor spot to try again.</span>':""}</span><button class="btn sm" data-act="planCancel">${p.lift?"Cancel":"OK"}</button>`;
+    if(p.lift)return `<span><b>Lift on floors ${p.chk.levels.map(g=>g.number===1?"G":g.number).join(", ")}</b> · ${money(p.chk.cost)}<br><span class="muted">Tap elsewhere on the map to move it.</span></span><button class="btn sm pri" data-act="mapConfirm">Build · ${money(p.chk.cost)}</button><button class="btn sm" data-act="planCancel">Cancel</button>`;
     const what=p.lift?"Build lift":t.kind==="build"?`Build ${p.chk.n} tiles of floor`:t.kind==="place"?"Place it here":`Build ${typeLabel(t.rk,t.key).toLowerCase()} (${p.rect.w} × ${p.rect.h})`;
     return `<span><b>${esc(what)}</b>${cost}</span><button class="btn sm pri" data-act="mapConfirm">${t.kind==="place"?"Place":"Build"}${cost}</button><button class="btn sm" data-act="planCancel">Cancel</button>`;
   }
