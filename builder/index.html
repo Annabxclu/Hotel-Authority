@@ -1529,7 +1529,7 @@ function lay(){
     const grid=new Int16Array(SW*SH),items=itemsOn(f.id).filter(o=>o.rect);
     items.forEach((o,i)=>{const r=o.rect;for(let y=r.y;y<r.y+r.h;y++)for(let x=r.x;x<r.x+r.w;x++)grid[tIdx(x,y)]=i+1});
     const lift=new Uint8Array(SW*SH);(f.lifts||[]).forEach(l=>{for(let y=l.y;y<l.y+2;y++)for(let x=l.x;x<l.x+2;x++)lift[tIdx(x,y)]=1});
-    LC.f[f.id]={f,grid,items,lift,doors:new Set(f.doors||[]),ground:fi===0};
+    LC.f[f.id]={f,grid,items,lift,doors:new Set(f.doors||[]),walls:new Set(f.walls||[]),ground:fi===0};
   });
   const q=[],g0=G.floors[0];G.floors.forEach(f=>LC.seen[f.id]=new Uint8Array(SW*SH));
   for(let y=0;y<SH;y++)for(let x=0;x<SW;x++)if(tileAt(g0,x,y)!==1){LC.seen[g0.id][tIdx(x,y)]=1;q.push(0,x,y)}
@@ -1547,8 +1547,33 @@ function canStep(L,ax,ay,bx,by){
   const ta=tileAt(L.f,ax,ay),tb=tileAt(L.f,bx,by);
   if(!L.ground&&(ta!==1||tb!==1))return false;
   const za=walkZone(L,ax,ay),zb=walkZone(L,bx,by);
-  return za===zb||L.doors.has(edgeKey(ax,ay,bx,by));
+  if(za!==zb||L.walls.size){const k=edgeKey(ax,ay,bx,by);if(L.doors.has(k))return true;if(za!==zb)return false;return !L.walls.has(k)}
+  return true;
 }
+const WALL_COST=20;
+function wallEdges(a,b,shape){
+  const out=[];const H=(Y,x0,x1)=>{for(let x=Math.min(x0,x1);x<Math.max(x0,x1);x++)if(Y>0&&Y<SH&&x>=0&&x<SW)out.push(`${x},${Y-1},S`)};
+  const V=(X,y0,y1)=>{for(let y=Math.min(y0,y1);y<Math.max(y0,y1);y++)if(X>0&&X<SW&&y>=0&&y<SH)out.push(`${X-1},${y},E`)};
+  if(shape==="box"){if(a.x===b.x||a.y===b.y)return null;H(Math.min(a.y,b.y),a.x,b.x);H(Math.max(a.y,b.y),a.x,b.x);V(Math.min(a.x,b.x),a.y,b.y);V(Math.max(a.x,b.x),a.y,b.y)}
+  else if(Math.abs(b.x-a.x)>=Math.abs(b.y-a.y))H(a.y,a.x,b.x);else V(a.x,a.y,b.y);
+  return [...new Set(out)];
+}
+function wallCheck(f,edges){
+  if(!edges)return {ok:false,why:"Drag out a box, not a line. Or switch to Line."};
+  const L=lay().f[f.id],up=floorIdx(f)>0;let n=0,inRoom=0,air=0,road=0;const add=[];
+  for(const k of edges){const [ax,ay,bx,by]=edgeTiles(k);if(Math.max(ay,by)>=ROAD){road++;continue}
+    const ta=tileAt(f,ax,ay),tb=tileAt(f,bx,by);if(up&&ta===0&&tb===0){air++;continue}
+    const za=ta===0?-1:L.grid[tIdx(ax,ay)],zb=tb===0?-1:L.grid[tIdx(bx,by)];
+    if(za===zb&&za>0){inRoom++;continue}
+    if(za!==zb||L.walls.has(k)||L.doors.has(k))continue;
+    if(L.lift[tIdx(ax,ay)]&&L.lift[tIdx(bx,by)])continue;
+    add.push(k);n++}
+  if(!n)return {ok:false,why:inRoom?"Walls can't cut through a room.":air?"There's no floor here to build a wall on.":road?"You can't build on the road.":"There's already a wall there."};
+  const cost=n*WALL_COST;if(!canAfford(cost))return {ok:false,why:`You need ${money(cost)}.`,cost};
+  return {ok:true,add,n,cost,skipped:inRoom+air+road};
+}
+function evalWall(a,b){const t=U.plan.tool,f=floorOf(MP.floor),edges=wallEdges(a,b,t.shape||"line"),c=wallCheck(f,edges);return {wall:{a,b},edges:edges||[],ok:c.ok,label:c.ok?`${c.n} wall section${c.n>1?"s":""} · ${money(c.cost)}`:c.why,chk:c}}
+function removeInnerWalls(f,r){const before=(f.walls||[]).length;f.walls=(f.walls||[]).filter(k=>{const [ax,ay,bx,by]=edgeTiles(k);const ia=ax>=r.x&&ax<r.x+r.w&&ay>=r.y&&ay<r.y+r.h,ib=bx>=r.x&&bx<r.x+r.w&&by>=r.y&&by<r.y+r.h;return !(ia&&ib)});return before-f.walls.length}
 function reachable(o){return !!o.rect&&!!lay().reach[o.id]}
 function usable(o){return !!o.rect&&G.clock.m>=(o.readyAt||0)&&reachable(o)}
 function blockReason(o){if(!o.rect)return "has no spot on the map yet";if(G.clock.m<(o.readyAt||0))return "is still under construction";if(!reachable(o))return "can't be reached. It needs a door onto a corridor that leads to the entrance";return ""}
@@ -1608,7 +1633,7 @@ function doorsOf(f,o){const r=o.rect,ds=[];if(!r)return ds;for(const k of f.door
 function goodDoors(f,o){const L=lay().f[f.id];return doorsOf(f,o).filter(d=>{const t=tileAt(f,d.ox,d.oy);if(t===0)return floorIdx(f)===0;const i=tIdx(d.ox,d.oy);return !L.grid[i]&&!L.lift[i]})}
 function fixDoors(f){
   siteChanged();const L=lay().f[f.id];
-  f.doors=(f.doors||[]).filter(k=>{const [ax,ay,bx,by]=edgeTiles(k);const ta=tileAt(f,ax,ay),tb=tileAt(f,bx,by);if(ta===0&&tb===0)return false;const z=(x,y,t)=>t===0?-1:L.grid[tIdx(x,y)];const za=z(ax,ay,ta),zb=z(bx,by,tb);return za!==zb&&!(za>0&&zb>0)&&!L.lift[tIdx(ax,ay)]&&!L.lift[tIdx(bx,by)]});
+  f.doors=(f.doors||[]).filter(k=>{const [ax,ay,bx,by]=edgeTiles(k);const ta=tileAt(f,ax,ay),tb=tileAt(f,bx,by);if(ta===0&&tb===0)return false;const z=(x,y,t)=>t===0?-1:L.grid[tIdx(x,y)];const za=z(ax,ay,ta),zb=z(bx,by,tb);return (za!==zb||L.walls.has(k))&&!(za>0&&zb>0&&za!==zb)&&!L.lift[tIdx(ax,ay)]&&!L.lift[tIdx(bx,by)]});
   siteChanged();for(const o of lay().f[f.id].items)autoDoor(f,o);
 }
 function doorCandidates(f,o){
@@ -1630,7 +1655,7 @@ function doorCheck(f,k){
   if(ta===0&&tb===0)return {ok:false,why:"Doors go in walls."};
   if(floorIdx(f)>0&&(ta===0||tb===0))return {ok:false,why:"An outside door on an upper floor would open onto thin air."};
   const L=lay().f[f.id],z=(x,y,t)=>t===0?-1:L.grid[tIdx(x,y)];const za=z(ax,ay,ta),zb=z(bx,by,tb);
-  if(za===zb)return {ok:false,why:"There's no wall here."};
+  if(za===zb&&!L.walls.has(k))return {ok:false,why:"There's no wall here. Draw one with the Wall tool first."};
   if(za>0&&zb>0)return {ok:false,why:"Doors open onto a corridor or outside, not straight into another room."};
   if(L.lift[tIdx(ax,ay)]||L.lift[tIdx(bx,by)])return {ok:false,why:"Lifts already have their own doors."};
   return {ok:true};
@@ -1652,8 +1677,10 @@ function demoPlan(f,r){
   const lifts=(f.lifts||[]).filter(l=>overlap({x:l.x,y:l.y,w:2,h:2},r));
   let tiles=0,held=0;
   for(let y=r.y;y<r.y+r.h;y++)for(let x=r.x;x<r.x+r.w;x++){const t=tileAt(f,x,y),i=tIdx(x,y);if(!t)continue;const gi=L.grid[i];if(gi&&!rm.includes(L.items[gi-1]))continue;if(above&&tileAt(above,x,y)){held++;continue}tiles++}
-  const refund=Math.round(rm.reduce((s,o)=>s+(o.cost||(isRoom(o)?ROOM_TYPES[o.cat].cost:FAC_TYPES[o.type].cost)),0)*.4+tiles*TILE_COST[fi?1:0]*.3);
-  return {rm,kept,lifts,tiles,held,refund,empty:!rm.length&&!lifts.length&&!tiles};
+  const inR=(x,y)=>x>=r.x&&x<r.x+r.w&&y>=r.y&&y<r.y+r.h;
+  const walls=(f.walls||[]).filter(k=>{const [ax,ay,bx,by]=edgeTiles(k);return inR(ax,ay)||inR(bx,by)});
+  const refund=Math.round(rm.reduce((s,o)=>s+(o.cost||(isRoom(o)?ROOM_TYPES[o.cat].cost:FAC_TYPES[o.type].cost)),0)*.4+tiles*TILE_COST[fi?1:0]*.3+walls.length*WALL_COST*.3);
+  return {rm,kept,lifts,tiles,held,walls,refund,empty:!rm.length&&!lifts.length&&!tiles&&!walls.length};
 }
 function doDemo(f,r){
   const p=demoPlan(f,r),L=lay().f[f.id],fi=floorIdx(f),above=G.floors[fi+1];
@@ -1665,6 +1692,7 @@ function doDemo(f,r){
     else{G.facilities=G.facilities.filter(x=>x!==o);if(o.type==="storage"){G.restaurant.cap=Math.max(400,G.restaurant.cap-300);G.restaurant.stock=Math.min(G.restaurant.stock,G.restaurant.cap)}}
   }
   f.lifts=(f.lifts||[]).filter(l=>!p.lifts.includes(l));
+  if(p.walls.length)f.walls=(f.walls||[]).filter(k=>!p.walls.includes(k));
   fixDoors(f);
   if(p.refund)addTx("revenue","sale",p.refund,`Demolition on ${f.name}`);
   return p;
@@ -1834,8 +1862,8 @@ function drawMap(ts){
   const wallW=Math.max(2,u*.18);x.lineCap="square";
   for(let y=y0;y<y1;y++)for(let xx=x0;xx<x1;xx++){
     const z=wz(xx,y);
-    for(const [dx,dy] of [[1,0],[0,1]]){const nx=xx+dx,ny=y+dy;if(nx>=SW||ny>=SH)continue;const z2=wz(nx,ny);if(z===z2)continue;
-      const bp=tileAt(f,xx,y)===2||tileAt(f,nx,ny)===2;const k=edgeKey(xx,y,nx,ny);const door=L.doors.has(k);
+    for(const [dx,dy] of [[1,0],[0,1]]){const nx=xx+dx,ny=y+dy;if(nx>=SW||ny>=SH)continue;const z2=wz(nx,ny);const k=edgeKey(xx,y,nx,ny);if(z===z2&&!L.walls.has(k))continue;
+      const bp=tileAt(f,xx,y)===2||tileAt(f,nx,ny)===2;const door=L.doors.has(k);
       const ax=dx?sx(nx):sx(xx),ay=dx?sy(y):sy(ny),bx=dx?ax:ax+u,by=dx?ay+u:ay;
       x.strokeStyle=bp?C.info:C.text;x.lineWidth=bp?Math.max(1,wallW*.5):wallW;if(bp)x.setLineDash([3,3]);
       if(door){const m=.22;x.beginPath();x.moveTo(ax,ay);x.lineTo(dx?ax:ax+u*m,dx?ay+u*m:ay);x.moveTo(dx?bx:bx-u*m,dx?by-u*m:by);x.lineTo(bx,by);x.stroke();
@@ -1870,6 +1898,11 @@ function drawMap(ts){
     x.globalAlpha=.25;x.fillStyle=col;x.fillRect(px,py,pw,ph);x.globalAlpha=1;x.setLineDash([7,5]);x.strokeStyle=col;x.lineWidth=2.5;x.strokeRect(px+1,py+1,pw-2,ph-2);x.setLineDash([]);
     const t=`${r.w} × ${r.h}${pr.label?" · "+pr.label:""}`;x.font=font(700,13);const tw=x.measureText(t).width;const lx=clamp(px+pw/2-tw/2-7,4,W-tw-18),ly=clamp(py-26,4,H-26);
     x.fillStyle=C.surface;rr(x,lx,ly,tw+14,22,6);x.fill();x.strokeStyle=col;x.lineWidth=1.5;x.stroke();x.fillStyle=C.text;x.fillText(t,lx+7,ly+15.5)}
+  if(pr&&pr.wall){const col=pr.ok?C.good:C.bad,add=new Set(pr.ok?pr.chk.add:[]);x.lineCap="round";
+    for(const k of pr.edges){const [ax,ay,bx,by]=edgeTiles(k);x.strokeStyle=add.size&&!add.has(k)?C.muted:col;x.lineWidth=Math.max(4,u*.22);x.beginPath();if(bx>ax){x.moveTo(sx(bx),sy(ay));x.lineTo(sx(bx),sy(ay+1))}else{x.moveTo(sx(ax),sy(by));x.lineTo(sx(ax+1),sy(by))}x.stroke()}
+    x.lineCap="square";const lx=clamp(sx((pr.wall.a.x+pr.wall.b.x)/2),60,W-60),ly=clamp(sy(Math.min(pr.wall.a.y,pr.wall.b.y))-30,4,H-26),t=pr.label;x.font=font(700,13);const tw=x.measureText(t).width;
+    x.fillStyle=C.surface;rr(x,lx-tw/2-7,ly,tw+14,22,6);x.fill();x.strokeStyle=col;x.lineWidth=1.5;x.stroke();x.fillStyle=C.text;x.fillText(t,lx-tw/2,ly+15.5)}
+  if(U.plan.anchorV){const a=U.plan.anchorV;x.beginPath();x.arc(sx(a.x),sy(a.y),Math.max(5,u*.25),0,Math.PI*2);x.fillStyle=C.brass;x.fill()}
   if(U.plan.anchor){const a=U.plan.anchor;x.strokeStyle=C.brass;x.lineWidth=3;x.strokeRect(sx(a.x)+1,sy(a.y)+1,u-2,u-2)}
   if(tk==="door"&&MP.hover){const k=MP.hover,[ax,ay,bx,by]=edgeTiles(k),ok=doorCheck(f,k).ok||L.doors.has(k);x.strokeStyle=ok?C.good:C.bad;x.lineWidth=Math.max(4,u*.3);x.beginPath();if(bx>ax){x.moveTo(sx(bx),sy(ay)+u*.1);x.lineTo(sx(bx),sy(ay)+u*.9)}else{x.moveTo(sx(ax)+u*.1,sy(by));x.lineTo(sx(ax)+u*.9,sy(by))}x.stroke()}
   if(tk==="lift"&&MP.hover&&MP.hover.x!=null){const h=MP.hover,ok=liftCheck(f,h.x,h.y).ok;x.globalAlpha=.35;x.fillStyle=ok?C.good:C.bad;x.fillRect(sx(h.x),sy(h.y),2*u,2*u);x.globalAlpha=1}
@@ -1952,7 +1985,7 @@ function bindMap(c){
     try{c.setPointerCapture(e.pointerId)}catch(_){}MP.ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(MP.ptrs.size===2){const [a,b]=[...MP.ptrs.values()];MP.pinch={d:Math.hypot(a.x-b.x,a.y-b.y),z:MP.cam.z,mx:(a.x+b.x)/2,my:(a.y+b.y)/2};MP.gest=null;U.plan.drag=null;return}
     if(MP.ptrs.size>2)return;const w=toWorld(e);
-    MP.gest={sx:e.clientX,sy:e.clientY,cx:MP.cam.x,cy:MP.cam.y,tile:{x:Math.floor(w.wx),y:Math.floor(w.wy)},moved:false,pan:U.plan.tool.kind==="select"||U.plan.tool.kind==="door"||U.plan.tool.kind==="lift"||e.button===1||e.button===2};
+    MP.gest={sx:e.clientX,sy:e.clientY,cx:MP.cam.x,cy:MP.cam.y,tile:{x:Math.floor(w.wx),y:Math.floor(w.wy)},v:{x:Math.round(w.wx),y:Math.round(w.wy)},moved:false,pan:U.plan.tool.kind==="select"||U.plan.tool.kind==="door"||U.plan.tool.kind==="lift"||e.button===1||e.button===2};
   });
   c.addEventListener("pointermove",e=>{
     const w=toWorld(e);const tk=U.plan.tool.kind;
@@ -1961,8 +1994,10 @@ function bindMap(c){
     if(MP.pinch&&MP.ptrs.size>=2){const [a,b]=[...MP.ptrs.values()],d=Math.hypot(a.x-b.x,a.y-b.y),mx=(a.x+b.x)/2,my=(a.y+b.y)/2,r=c.getBoundingClientRect();
       zoomAt((MP.pinch.z*d/MP.pinch.d)/MP.cam.z,mx-r.left,my-r.top);MP.cam.x-=(mx-MP.pinch.mx)/(TS*MP.cam.z);MP.cam.y-=(my-MP.pinch.my)/(TS*MP.cam.z);MP.pinch.mx=mx;MP.pinch.my=my;camClamp();return}
     const g=MP.gest;if(!g)return;if(Math.hypot(e.clientX-g.sx,e.clientY-g.sy)>7)g.moved=true;if(!g.moved)return;
-    if(g.pan||!RECT_TOOLS[tk]){MP.cam.x=g.cx-(e.clientX-g.sx)/(TS*MP.cam.z);MP.cam.y=g.cy-(e.clientY-g.sy)/(TS*MP.cam.z);camClamp();return}
-    U.plan.anchor=null;U.plan.pending=null;U.plan.drag=evalRect(tileRect(g.tile,{x:Math.floor(w.wx),y:Math.floor(w.wy)}));
+    if(g.pan||(!RECT_TOOLS[tk]&&tk!=="wall")){MP.cam.x=g.cx-(e.clientX-g.sx)/(TS*MP.cam.z);MP.cam.y=g.cy-(e.clientY-g.sy)/(TS*MP.cam.z);camClamp();return}
+    U.plan.anchor=null;U.plan.anchorV=null;U.plan.pending=null;
+    if(tk==="wall"){U.plan.drag=evalWall(g.v,{x:Math.round(w.wx),y:Math.round(w.wy)});return}
+    U.plan.drag=evalRect(tileRect(g.tile,{x:Math.floor(w.wx),y:Math.floor(w.wy)}));
   });
   const up=e=>{
     MP.ptrs.delete(e.pointerId);if(MP.pinch){if(MP.ptrs.size<2)MP.pinch=null;MP.gest=null;return}
@@ -1972,6 +2007,7 @@ function bindMap(c){
     if(tk==="select")return mapTap(w);
     if(tk==="door"){const k=nearestEdge(w.wx,w.wy);if(k)result(A._door(k));return}
     if(tk==="lift"){const lx=Math.floor(w.wx-.5),ly=Math.floor(w.wy-.5);const c2=liftCheck(floorOf(MP.floor),lx,ly);U.plan.pending={lift:{x:lx,y:ly},ok:c2.ok,chk:c2};mapDynamic(true);return}
+    if(tk==="wall"){const v={x:Math.round(w.wx),y:Math.round(w.wy)};if(!U.plan.anchorV){U.plan.anchorV=v;U.plan.pending=null}else{U.plan.pending=evalWall(U.plan.anchorV,v);U.plan.anchorV=null}mapDynamic(true);return}
     if(RECT_TOOLS[tk]){if(!U.plan.anchor){U.plan.anchor=tile;U.plan.pending=null}else{U.plan.pending=evalRect(tileRect(U.plan.anchor,tile));U.plan.anchor=null}mapDynamic(true)}
   };
   c.addEventListener("pointerup",up);c.addEventListener("pointercancel",e=>{MP.ptrs.delete(e.pointerId);MP.pinch=null;MP.gest=null;U.plan.drag=null});
@@ -2006,6 +2042,7 @@ const planDynamic=f=>mapDynamic(f);
 /* ---------- side panel ---------- */
 const TOOL_HELP={
   select:"Drag to move around the map, pinch or scroll to zoom. Tap a room, guest or staff member for details.",
+  wall:`Drag along the grid lines to put up a wall, like a fence on the grass or a partition inside the building. Use Box to wall in a whole area at once. ${money(WALL_COST)} per tile of wall. Walls block walking; add doors with the Door tool. Remove walls with Demolish.`,
   build:`Drag across the land to lay floor. Walls go up around the edge automatically. ${money(TILE_COST[0])} a tile on the ground floor, ${money(TILE_COST[1])} on upper floors, which can only go on top of the floor below. Empty floor inside the building works as corridor.`,
   room:"Pick a room type, then drag a rectangle on built floor. Bigger than the minimum costs more but makes guests happier. A door onto the corridor is added for you.",
   door:`Tap a wall to add a door (${money(DOOR_COST)}). Tap a door to remove it. The building needs at least one outside door as an entrance, and every room needs a door onto a corridor.`,
@@ -2016,15 +2053,16 @@ function mapInfoHTML(){
   const t=U.plan.tool,f=floorOf(U.plan.floor),p=U.plan.pending;
   const close=`<button class="btn sm" data-act="planClear" aria-label="Close details">×</button>`;
   if(t.kind!=="select"){
-    const title={build:"Build area",room:t.key?typeLabel(t.rk,t.key):"Rooms",door:"Doors",lift:"Lift",demolish:"Demolish",place:"Place "+(planItem(t.id)?itemName(planItem(t.id)):"")}[t.kind];
+    const title={wall:"Wall",build:"Build area",room:t.key?typeLabel(t.rk,t.key):"Rooms",door:"Doors",lift:"Lift",demolish:"Demolish",place:"Place "+(planItem(t.id)?itemName(planItem(t.id)):"")}[t.kind];
     let help=TOOL_HELP[t.kind]||"";
     if(t.kind==="room"&&t.key){const [a,s]=minFor(t.rk,t.key);help=`At least ${a} tiles, at least ${s} wide. ${money(zoneCost(t.rk,t.key,a))} at minimum size, plus ${money(t.rk==="room"?80:60)} per extra tile.${t.rk==="room"?` Sleeps ${ROOM_TYPES[t.key].max}, list price ${money(ROOM_TYPES[t.key].price)}/night.`:` ${money(FAC_TYPES[t.key].op)}/day to run. Staff: ${FAC_TYPES[t.key].dept}.`}${OUTDOOR_OK[t.key]?" Can also go outside on the grass.":""} Drag a rectangle, or tap two opposite corners.`}
     if(t.kind==="place"){const o=planItem(t.id);if(o){const [k,key]=kindOf(o);const [a,s]=minFor(k,key);help=`Drag a rectangle of at least ${a} tiles, at least ${s} wide, on built floor. Placing it is free.`}}
     let act="";
     if(U.plan.anchor)act=`<div class="small" style="margin-top:8px">Corner set. Now tap the opposite corner.</div>`;
     else if(p&&p.rect){const r=p.rect;
-      if(t.kind==="demolish"){const d=p.plan;act=d.empty?`<p class="small" style="color:var(--bad)">Nothing to remove there.</p>`:`<div class="small" style="margin:8px 0">${d.rm.length?`Removes ${d.rm.map(itemName).join(", ")}. `:""}${d.lifts.length?`Removes ${d.lifts.length} lift${d.lifts.length>1?"s":""}. `:""}${d.tiles?`Clears ${d.tiles} floor tiles. `:""}${d.kept.length?`Keeps ${d.kept.map(itemName).join(", ")} (in use). `:""}${d.held?`Keeps ${d.held} tiles holding up the floor above.`:""}</div><div class="row"><button class="btn danger" data-act="mapConfirm">Demolish · +${money(d.refund)}</button><button class="btn" data-act="planCancel">Cancel</button></div>`}
+      if(t.kind==="demolish"){const d=p.plan;act=d.empty?`<p class="small" style="color:var(--bad)">Nothing to remove there.</p>`:`<div class="small" style="margin:8px 0">${d.rm.length?`Removes ${d.rm.map(itemName).join(", ")}. `:""}${d.lifts.length?`Removes ${d.lifts.length} lift${d.lifts.length>1?"s":""}. `:""}${d.tiles?`Clears ${d.tiles} floor tiles. `:""}${d.walls&&d.walls.length?`Removes ${d.walls.length} wall section${d.walls.length>1?"s":""}. `:""}${d.kept.length?`Keeps ${d.kept.map(itemName).join(", ")} (in use). `:""}${d.held?`Keeps ${d.held} tiles holding up the floor above.`:""}</div><div class="row"><button class="btn danger" data-act="mapConfirm">Demolish · +${money(d.refund)}</button><button class="btn" data-act="planCancel">Cancel</button></div>`}
       else act=`<div class="row" style="margin-top:8px"><span>${r.w} × ${r.h} = ${r.w*r.h} tiles</span>${p.ok?pill("Fits","good"):`<span class="small" style="color:var(--bad)">${esc(p.label)}</span>`}</div><div class="row" style="margin-top:10px"><button class="btn pri" data-act="mapConfirm" ${p.ok?"":"disabled"}>${t.kind==="place"?"Place here":"Build"}${p.chk&&p.chk.cost?" · "+money(p.chk.cost):""}</button><button class="btn" data-act="planCancel">Cancel</button></div>${p.chk&&p.chk.note?`<p class="small muted" style="margin:8px 0 0">${esc(p.chk.note)}</p>`:""}`}
+    else if(p&&p.wall)act=`<div class="row" style="margin-top:8px">${p.ok?pill(`${p.chk.n} section${p.chk.n>1?"s":""}`,"good"):`<span class="small" style="color:var(--bad)">${esc(p.label)}</span>`}</div><div class="row" style="margin-top:10px"><button class="btn pri" data-act="mapConfirm" ${p.ok?"":"disabled"}>Build wall${p.ok?" · "+money(p.chk.cost):""}</button><button class="btn" data-act="planCancel">Cancel</button></div>`;
     else if(p&&p.lift)act=`<div class="row" style="margin-top:8px">${p.ok?pill(`Floors: ${p.chk.levels.map(g=>g.number===1?"G":g.number).join(", ")}`,"good"):`<span class="small" style="color:var(--bad)">${esc(p.chk.why)}</span>`}</div><div class="row" style="margin-top:10px"><button class="btn pri" data-act="mapConfirm" ${p.ok?"":"disabled"}>Build lift${p.chk.cost?" · "+money(p.chk.cost):""}</button><button class="btn" data-act="planCancel">Cancel</button></div>`;
     return `<div class="ch"><h2>${esc(title)}</h2><button class="btn sm" data-act="mapTool" data-v="select">Done</button></div><p class="small muted" style="margin:0">${help}</p>${act}`;
   }
@@ -2067,8 +2105,10 @@ function mapListHTML(){
 }
 function mapBarHTML(){
   const t=U.plan.tool,p=U.plan.pending;if(t.kind==="select")return "";
-  const hint={build:"Drag across the grass to mark out floor, or tap two opposite corners.",room:t.key?`Drag a rectangle on built floor for the ${typeLabel(t.rk,t.key).toLowerCase()}, or tap two corners.`:"Pick a room type above the map first.",door:"Tap a wall to add or remove a door.",lift:"Tap a corridor spot to place a lift.",demolish:"Drag over what you want to remove.",place:"Drag a rectangle to place it."}[t.kind]||"";
+  const hint={wall:(t.shape||"line")==="box"?"Drag from one corner to the opposite corner to wall in an area.":"Drag along a grid line to draw a wall, or tap its two ends.",build:"Drag across the grass to mark out floor, or tap two opposite corners.",room:t.key?`Drag a rectangle on built floor for the ${typeLabel(t.rk,t.key).toLowerCase()}, or tap two corners.`:"Pick a room type above the map first.",door:"Tap a wall to add or remove a door.",lift:"Tap a corridor spot to place a lift.",demolish:"Drag over what you want to remove.",place:"Drag a rectangle to place it."}[t.kind]||"";
+  if(U.plan.anchorV)return `<span>Wall start set. Now tap where it ends.</span><button class="btn sm" data-act="planCancel">Cancel</button>`;
   if(U.plan.anchor)return `<span>Corner set. Now tap the opposite corner.</span><button class="btn sm" data-act="planCancel">Cancel</button>`;
+  if(p&&p.wall){return p.ok?`<span><b>Build ${p.chk.n} wall section${p.chk.n>1?"s":""}</b> · ${money(p.chk.cost)}</span><button class="btn sm pri" data-act="mapConfirm">Build · ${money(p.chk.cost)}</button><button class="btn sm" data-act="planCancel">Cancel</button>`:`<span style="color:var(--bad)">${esc(p.label)}</span><button class="btn sm" data-act="planCancel">OK</button>`}
   if(p&&(p.rect||p.lift)){
     const cost=p.chk&&p.chk.cost?" · "+money(p.chk.cost):"";
     if(t.kind==="demolish")return p.ok?`<span><b>Demolish here?</b> Refund ${money(p.plan.refund)}</span><button class="btn sm danger" data-act="mapConfirm">Demolish</button><button class="btn sm" data-act="planCancel">Cancel</button>`:`<span style="color:var(--bad)">Nothing to remove there.</span><button class="btn sm" data-act="planCancel">OK</button>`;
@@ -2100,7 +2140,8 @@ VIEWS.floor=()=>{
   <div class="fchips">${nav(prev,"Floor below","◀")}${G.floors.map(x=>`<a class="fchip ${x.id===f.id?"on":""}" href="#floor-${x.id}" aria-label="${esc(x.name)}">${x.number===1?"G":x.number}</a>`).join("")}${nav(next,"Floor above","▶")}</div>
   <div class="card mapcard ${t.kind!=="select"?"building":""}">
     <div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="switch ${G.settings.instant?"on":""}" data-act="toggle" data-v="instant" role="switch" aria-checked="${!!G.settings.instant}" tabindex="0"><i></i>Test mode: instant building</span></div>
-    <div class="mtools" role="toolbar" aria-label="Map tools">${tb("select","Select")}${tb("build","Build area")}${tb("room","Rooms")}${tb("door","Door")}${tb("lift","Lift")}${tb("demolish","Demolish")}</div>
+    <div class="mtools" role="toolbar" aria-label="Map tools">${tb("select","Select")}${tb("build","Build area")}${tb("wall","Wall")}${tb("room","Rooms")}${tb("door","Door")}${tb("lift","Lift")}${tb("demolish","Demolish")}</div>
+    ${t.kind==="wall"?`<div class="ptools" role="toolbar" aria-label="Wall shape">${[["line","Line","Drag along a grid line"],["box","Box","Drag out an enclosure"]].map(([k,l,d])=>`<button type="button" class="tool ${(t.shape||"line")===k?"on":""}" data-act="mapWallShape" data-v="${k}" aria-pressed="${(t.shape||"line")===k}"><b>${l}</b><span>${d}</span></button>`).join("")}</div>`:""}
     ${t.kind==="room"?`<div class="ptools" role="toolbar" aria-label="Room types"><span class="tgl">Rooms</span>${RT_KEYS.map(k=>chip("room",k,ROOM_TYPES[k].label)).join("")}<span class="tgl">Facilities</span>${Object.keys(FAC_TYPES).map(k=>chip("fac",k,FAC_SHORT[k])).join("")}</div>`:""}
     <div class="map-wrap"><canvas id="map" role="img" aria-label="Top-down map of ${esc(f.name)}. The lists below give the same rooms and facilities."></canvas>
       <div class="map-bar" id="map-bar" aria-live="polite"></div>
@@ -2113,10 +2154,11 @@ VIEWS.floor=()=>{
 
 /* ---------- map actions ---------- */
 Object.assign(A,{
-  mapTool(d){U.plan.tool=d.v==="room"&&U.plan.tool.kind==="room"?U.plan.tool:{kind:d.v};U.plan.pending=null;U.plan.anchor=null;U.plan.drag=null;if(d.v!=="select")U.plan.sel=null;renderMain()},
+  mapWallShape(d){U.plan.tool={kind:"wall",shape:d.v};U.plan.pending=null;U.plan.anchorV=null;renderMain()},
+  mapTool(d){U.plan.tool=d.v==="room"&&U.plan.tool.kind==="room"?U.plan.tool:d.v==="wall"&&U.plan.tool.kind==="wall"?U.plan.tool:{kind:d.v};U.plan.anchorV=null;U.plan.pending=null;U.plan.anchor=null;U.plan.drag=null;if(d.v!=="select")U.plan.sel=null;renderMain()},
   mapRoomType(d){const [rk,key]=d.v.split(":");U.plan.tool={kind:"room",rk,key};U.plan.pending=null;U.plan.anchor=null;renderMain()},
   mapZoom(d){if(!MP.cam)return;if(d.v==="fit")camFit();else zoomAt(d.v==="in"?1.3:1/1.3,MP.W/2,MP.H/2)},
-  planCancel(){U.plan.pending=null;U.plan.anchor=null;mapDynamic(true)},
+  planCancel(){U.plan.pending=null;U.plan.anchor=null;U.plan.anchorV=null;mapDynamic(true)},
   planClear(){U.plan.sel=null;mapDynamic(true)},
   planSel(d){U.plan.sel={kind:d.kind,id:d.id};if(U.plan.tool.kind!=="select"){U.plan.tool={kind:"select"};renderMain()}else mapDynamic(true);const o=planItem(d.id);if(o&&o.rect&&MP.cam){MP.cam.x=o.rect.x+o.rect.w/2-MP.W/(2*TS*MP.cam.z);MP.cam.y=o.rect.y+o.rect.h/2-MP.H/(2*TS*MP.cam.z);camClamp()}const el=document.getElementById("map");if(el)el.scrollIntoView({block:"nearest",behavior:"smooth"})},
   mapPlace(d){const o=planItem(d.id);if(!o)return;U.plan.tool={kind:"place",id:o.id};U.plan.pending=null;U.plan.sel=null;if(o.floorId!==U.plan.floor){U.plan.floor=o.floorId;location.hash="floor-"+o.floorId}else renderMain()},
@@ -2130,10 +2172,11 @@ Object.assign(A,{
       const isPlace=t.kind==="place",o0=isPlace?planItem(t.id):null,[rk,key]=isPlace?kindOf(o0):[t.rk,t.key];
       const c=zoneCheck(f,rk,key,p.rect,isPlace?o0.id:null,isPlace);if(!c.ok){res={ok:false,msg:c.why}}
       else{const r=p.rect,job=(f.jobs||[]).filter(j=>overlap(j.rect,r)).reduce((m,j)=>Math.max(m,j.readyAt),0);let o;
-        if(isPlace){o=o0;o.rect={...r}}
+        removeInnerWalls(f,r);if(isPlace){o=o0;o.rect={...r}}
         else{const mins=(rk==="room"?45:60)+r.w*r.h;o=rk==="room"?addRoom(f.id,key,false,{...r},c.cost):addFacility(key,f.id,false,{...r},c.cost);o.readyAt=G.settings.instant?0:Math.max(G.clock.m+mins,job);if(G.settings.instant)o.doneNote=1}
         fixDoors(f);U.plan.sel={kind:isRoom(o)?"room":"fac",id:o.id};if(isPlace)U.plan.tool={kind:"select"};
         res={ok:true,msg:isPlace?`${cap1(itemName(o))} placed.`:G.settings.instant?`${cap1(itemName(o))} is built and ready.`:`${cap1(itemName(o))} is under construction. Ready in about ${o.readyAt-G.clock.m} minutes.`}}}
+    else if(t.kind==="wall"&&p.wall){const c=wallCheck(f,wallEdges(p.wall.a,p.wall.b,t.shape||"line"));if(!c.ok)res={ok:false,msg:c.why};else{(f.walls=f.walls||[]).push(...c.add);addTx("expense","construction",c.cost,`${c.n} wall sections on ${f.name}`);fixDoors(f);res={ok:true,msg:`Wall built (${c.n} section${c.n>1?"s":""}, ${money(c.cost)}).${c.skipped?" Parts over rooms or the road were skipped.":""}`}}}
     else if(t.kind==="demolish"){const d=doDemo(f,p.rect);U.plan.sel=null;res={ok:true,msg:`Demolished.${d.refund?" "+money(d.refund)+" refunded.":""}`}}
     else if(t.kind==="lift"&&p.lift){const c=liftCheck(f,p.lift.x,p.lift.y);if(!c.ok)res={ok:false,msg:c.why};else{c.levels.forEach(g=>(g.lifts=g.lifts||[]).push({x:p.lift.x,y:p.lift.y}));addTx("expense","construction",c.cost,`Lift on ${c.levels.length} floor${c.levels.length>1?"s":""}`);siteChanged();res={ok:true,msg:`Lift built on ${c.levels.length} floor${c.levels.length>1?"s":""}.`}}}
     U.plan.pending=null;result(res);
